@@ -20,6 +20,10 @@
 #include <drivers/graphics/context.h>
 #include <common/platform.h>
 
+#if defined(EKA2L1_USE_SDL2_GL)
+#include "backend/context_sdl.h"
+#endif
+
 #if EKA2L1_PLATFORM(WIN32)
 #include "backend/context_wgl.h"
 #elif EKA2L1_PLATFORM(IOS)
@@ -28,7 +32,7 @@
 #include "backend/context_agl.h"
 #elif EKA2L1_PLATFORM(ANDROID)
 #include "backend/context_egl_android.h"
-#elif EKA2L1_PLATFORM(UNIX)
+#elif EKA2L1_PLATFORM(UNIX) && !EKA2L1_PLATFORM(PS5)
 #include "backend/context_wayland.h"
 #include "backend/context_glx.h"
 #endif
@@ -38,6 +42,11 @@ namespace eka2l1::drivers::graphics {
         {{4, 6}, {4, 5}, {4, 4}, {4, 3}, {4, 2}, {4, 1}, {4, 0}, {3, 3}, {3, 2}, {3, 1}, {3, 0} }};
 
     std::unique_ptr<gl_context> make_gl_context(const drivers::window_system_info &system_info, const bool stereo, const bool core) {
+#if defined(EKA2L1_USE_SDL2_GL)
+        if (system_info.type == window_system_type::sdl) {
+            return std::make_unique<gl_context_sdl>(system_info, stereo, core);
+        }
+#endif
 #if EKA2L1_PLATFORM(WIN32)
         return std::make_unique<gl_context_wgl>(system_info, stereo, core);
 #elif EKA2L1_PLATFORM(IOS)
@@ -46,7 +55,7 @@ namespace eka2l1::drivers::graphics {
         return std::make_unique<gl_context_agl>(system_info, stereo, core);
 #elif EKA2L1_PLATFORM(ANDROID)
         return std::make_unique<gl_context_egl_android>(system_info, stereo, core);
-#elif EKA2L1_PLATFORM(UNIX)
+#elif EKA2L1_PLATFORM(UNIX) && !EKA2L1_PLATFORM(PS5)
         if (system_info.type == window_system_type::wayland) {
             return std::make_unique<gl_context_egl_wayland>(system_info, stereo, core);
         } else {

@@ -42,6 +42,10 @@
 #include <EGL/egl.h>
 #endif
 
+#if defined(EKA2L1_USE_SDL2_GL)
+#include <SDL.h>
+#endif
+
 #define IMGUI_IMPL_OPENGL_LOADER_GLAD
 
 namespace eka2l1::drivers {
@@ -57,7 +61,13 @@ namespace eka2l1::drivers {
     void init_gl_graphics_library(graphics::gl_context::mode api) {
         switch (api) {
             case graphics::gl_context::mode::opengl: {
+#if defined(EKA2L1_USE_SDL2_GL)
+                if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress))) {
+                    gladLoadGL();
+                }
+#else
                 gladLoadGL();
+#endif
                 break;
             }
 
@@ -65,6 +75,11 @@ namespace eka2l1::drivers {
 #if EKA2L1_PLATFORM(ANDROID)
                 if (!gladLoadGLES2Loader((GLADloadproc) eglGetProcAddress)) {
                     LOG_CRITICAL(DRIVER_GRAPHICS, "gladLoadGLES2Loader() failed");
+                    return;
+                }
+#elif defined(EKA2L1_USE_SDL2_GL)
+                if (!gladLoadGLES2Loader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress))) {
+                    LOG_CRITICAL(DRIVER_GRAPHICS, "gladLoadGLES2Loader(SDL_GL_GetProcAddress) failed");
                     return;
                 }
 #endif

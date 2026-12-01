@@ -27,6 +27,8 @@
 
 #if EKA2L1_PLATFORM(DARWIN)
 #include <pthread/qos.h>
+#elif EKA2L1_PLATFORM(PS5) || defined(__FreeBSD__)
+#include <pthread_np.h>
 #endif
 
 #include <common/cvt.h>
@@ -120,6 +122,8 @@ namespace eka2l1::common {
     void set_thread_name(const char *thread_name) {
 #if EKA2L1_PLATFORM(DARWIN)
         pthread_setname_np(thread_name);
+#elif EKA2L1_PLATFORM(PS5) || defined(__FreeBSD__)
+        pthread_set_name_np(pthread_self(), thread_name);
 #else
         pthread_setname_np(pthread_self(), thread_name);
 #endif

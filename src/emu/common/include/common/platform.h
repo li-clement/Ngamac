@@ -104,6 +104,13 @@
 #define EKA2L1_PLATFORM_ANDROID 1
 #endif
 
+#if defined(__PS5__) || defined(__PROSPERO__) || defined(EKA2L1_TARGET_PS5)
+#define EKA2L1_PLATFORM_PS5 1
+#ifndef EKA2L1_PLATFORM_UNIX
+#define EKA2L1_PLATFORM_UNIX 1
+#endif
+#endif
+
 #ifdef __EPOC32__
 #define EKA2L1_PLATFORM_SYMBIAN 1
 

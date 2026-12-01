@@ -215,7 +215,7 @@ add_subdirectory(glm)
 # Dynarmic: disable tests
 option(DYNARMIC_TESTS "Enable dynarmic tests" OFF)
 
-if (NOT ARCHITECTURE_ARM32 AND (NOT EKA2L1_IOS OR EKA2L1_IOS_DYNARMIC))
+if (NOT ARCHITECTURE_ARM32 AND NOT EKA2L1_CPU_DYNCOM_ONLY AND (NOT EKA2L1_IOS OR EKA2L1_IOS_DYNARMIC))
     # On iOS, dynarmic is only compiled when EKA2L1_IOS_DYNARMIC is set
     # (simulator default, sideload-only device builds); App Store / TestFlight
     # builds omit it entirely.
@@ -338,17 +338,16 @@ option (BUNDLE_SPEEX "Bundle the speex library" ON)
 # Sanitizers come from the global compiler flags, not cubeb's sanitizers-cmake
 option (USE_SANITIZERS "Use sanitizers" OFF)
 
-if (NOT EKA2L1_IOS)
+if (NOT EKA2L1_IOS AND NOT EKA2L1_SDL_FRONTEND AND NOT EKA2L1_PS5)
     # iOS uses a native AURemoteIO audio_driver (see
-    # src/emu/drivers/.../audiounit_ios). cubeb's bundled cubeb_audiounit.cpp
-    # targets macOS CoreAudio HAL and doesn't cleanly compile on the iOS SDK.
+    # src/emu/drivers/.../audiounit_ios). SDL2 frontend / PS5 use sdl2_audio_driver.
     add_subdirectory(cubeb)
 endif()
 
 
 # FFMPEG
 option(EKA2L1_IOS_ENABLE_FFMPEG "Build FFmpeg audio/video support on iOS" ON)
-if(NOT EKA2L1_IOS OR EKA2L1_IOS_ENABLE_FFMPEG)
+if(EKA2L1_ENABLE_FFMPEG AND (NOT EKA2L1_IOS OR EKA2L1_IOS_ENABLE_FFMPEG))
     add_subdirectory(ffmpeg)
     set(EKA2L1_HAVE_FFMPEG ON CACHE INTERNAL "FFmpeg is available for this build" FORCE)
 else()
@@ -496,7 +495,7 @@ add_definitions(-DFT_CONFIG_OPTION_SUBPIXEL_RENDERING)
 set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
 set(FT_ENABLE_ERROR_STRINGS ON CACHE BOOL "" FORCE)
 
-if (EKA2L1_IOS)
+if (EKA2L1_IOS OR EKA2L1_PS5)
     # freetype's CMake autoprobe would otherwise pick up Homebrew's macOS
     # libpng / zlib / bzip2 / brotli, which link as macOS dylibs and fail
     # the iOS link step. The Symbian content we render through freetype

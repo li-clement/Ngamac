@@ -246,6 +246,7 @@ namespace eka2l1::drivers {
         fbDev,
         haiku,
         iOS,
+        sdl,
     };
 
     struct window_system_info {

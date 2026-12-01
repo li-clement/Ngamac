@@ -20,6 +20,12 @@ if (EKA2L1_IOS)
     set(DRIVERS_HWRM_IOS_SRC
             include/drivers/hwrm/backend/vibration_ios.h
             src/hwrm/backend/vibration_ios.mm)
+elseif (EKA2L1_SDL_FRONTEND OR EKA2L1_PS5)
+    set(DRIVERS_SDL2_AUDIO_SRC
+            include/drivers/audio/backend/sdl2/audio_sdl2.h
+            include/drivers/audio/backend/sdl2/stream_sdl2.h
+            src/audio/backend/sdl2/audio_sdl2.cpp
+            src/audio/backend/sdl2/stream_sdl2.cpp)
 else()
     set(DRIVERS_CUBEB_SRC
             include/drivers/audio/backend/cubeb/audio_cubeb.h
@@ -127,6 +133,7 @@ add_library(drivers
         src/sensor/sensor.cpp
         src/video/video.cpp
         ${DRIVERS_AUDIOUNIT_IOS_SRC}
+        ${DRIVERS_SDL2_AUDIO_SRC}
         ${DRIVERS_CUBEB_SRC}
         ${DRIVERS_FFMPEG_SRC}
         ${DRIVERS_HWRM_IOS_SRC}
@@ -186,6 +193,13 @@ else()
     endif()
 endif()
 
+if (EKA2L1_SDL_FRONTEND OR EKA2L1_PS5)
+    target_sources(drivers PRIVATE
+        src/graphics/backend/context_sdl.h
+        src/graphics/backend/context_sdl.cpp)
+    target_compile_definitions(drivers PRIVATE EKA2L1_USE_SDL2_AUDIO=1 EKA2L1_USE_SDL2_GL=1)
+endif()
+
 if(WIN32)
     target_sources(drivers PRIVATE
         include/drivers/audio/backend/wmf/player_wmf.h
@@ -197,6 +211,8 @@ if(WIN32)
     )
 
     target_link_libraries(drivers PRIVATE opengl32.lib Mfuuid.lib Propsys.lib)
+elseif (EKA2L1_PS5)
+    # PS5 uses SDL2 + Mesa GLES3 via context_sdl.
 elseif (EKA2L1_IOS)
     # EAGL-backed GLES3 context plus emu_window_ios.
     # The frontend's EAGLView hands a CAEAGLLayer in via emu_window_ios, which
@@ -266,6 +282,8 @@ elseif (WIN32)
     target_link_libraries(drivers PRIVATE crypt32)
 elseif (ANDROID)
     target_sources(drivers PRIVATE src/network/tls_trust_android.cpp)
+elseif (EKA2L1_SDL_FRONTEND OR EKA2L1_PS5)
+    target_sources(drivers PRIVATE src/network/tls_trust_null.cpp)
 else()
     find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Network)
     find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Network)
@@ -293,6 +311,8 @@ if (EKA2L1_IOS)
         "-framework CoreVideo"
         "-framework CoreGraphics"
         "-framework ImageIO")
+elseif (EKA2L1_SDL_FRONTEND OR EKA2L1_PS5)
+    target_link_libraries(drivers PRIVATE glad)
 else()
     target_link_libraries(drivers PRIVATE cubeb glad)
 endif()
