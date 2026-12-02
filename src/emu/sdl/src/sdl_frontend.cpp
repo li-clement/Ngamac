@@ -89,6 +89,16 @@ namespace eka2l1::sdl_frontend {
         std::error_code ec;
         const fs::path cwd = fs::current_path(ec);
 
+        // 获取可执行文件所在目录，兼容从 Finder 或任意工作目录启动
+        fs::path exe_dir;
+        if (char *base_path = SDL_GetBasePath()) {
+            exe_dir = fs::path(base_path).lexically_normal();
+            if (exe_dir.filename().empty()) {
+                exe_dir = exe_dir.parent_path();
+            }
+            SDL_free(base_path);
+        }
+
         if (opts_.data_dir.empty()) {
 #if EKA2L1_PLATFORM(PS5)
             if (fs::exists("/mnt/usb0/ngage", ec)) {
@@ -97,13 +107,32 @@ namespace eka2l1::sdl_frontend {
                 opts_.data_dir = "/data/ngage";
             }
 #else
-            opts_.data_dir = (cwd / "ngage_data").string();
+            std::vector<fs::path> data_candidates = {
+                cwd / "ngage_data",
+            };
+            if (!exe_dir.empty()) {
+                data_candidates.push_back(exe_dir / "ngage_data");
+                data_candidates.push_back(exe_dir.parent_path() / "ngage_data");
+                data_candidates.push_back(exe_dir.parent_path().parent_path() / "ngage_data");
+            }
+            for (const auto &cand : data_candidates) {
+                if (!cand.empty() && fs::is_directory(cand, ec)) {
+                    opts_.data_dir = cand.string();
+                    break;
+                }
+            }
+            if (opts_.data_dir.empty()) {
+                const char *home_env = SDL_getenv("HOME");
+                const bool launched_from_root_or_home = (cwd == "/") || (home_env && cwd == fs::path(home_env));
+                const fs::path base_for_data = (!exe_dir.empty() && launched_from_root_or_home) ? exe_dir : cwd;
+                opts_.data_dir = (base_for_data / "ngage_data").string();
+            }
 #endif
         }
 
         fs::create_directories(opts_.data_dir, ec);
 
-        // Candidate directories for auto-discovering SYM.ROM and N-Gage MMC game cards
+        // 候选目录：同时覆盖数据目录、当前工作目录及可执行文件所在目录及其上级（如仓库根目录下的 RH-029 v.04.10 N-GAGE QD）
         std::vector<fs::path> search_roots = {
             fs::path(opts_.data_dir),
             fs::path(opts_.data_dir) / "rom",
@@ -112,12 +141,23 @@ namespace eka2l1::sdl_frontend {
             cwd.parent_path() / "RH-029 v.04.10 N-GAGE QD",
             cwd.parent_path().parent_path() / "RH-029 v.04.10 N-GAGE QD",
         };
+        if (!exe_dir.empty()) {
+            search_roots.push_back(exe_dir / "RH-029 v.04.10 N-GAGE QD");
+            search_roots.push_back(exe_dir.parent_path() / "RH-029 v.04.10 N-GAGE QD");
+            search_roots.push_back(exe_dir.parent_path().parent_path() / "RH-029 v.04.10 N-GAGE QD");
+            search_roots.push_back(exe_dir.parent_path().parent_path().parent_path() / "RH-029 v.04.10 N-GAGE QD");
+        }
 
         if (opts_.rom_path.empty()) {
             for (const auto &root : search_roots) {
-                const fs::path candidate = root / "SYM.ROM";
-                if (fs::is_regular_file(candidate, ec)) {
-                    opts_.rom_path = candidate.string();
+                for (const char *rom_name : { "SYM.ROM", "SYS.ROM" }) {
+                    const fs::path candidate = root / rom_name;
+                    if (fs::is_regular_file(candidate, ec)) {
+                        opts_.rom_path = candidate.string();
+                        break;
+                    }
+                }
+                if (!opts_.rom_path.empty()) {
                     break;
                 }
             }
@@ -142,8 +182,20 @@ namespace eka2l1::sdl_frontend {
             return false;
         }
 
-        const std::string controller_db = "resources/gamecontrollerdb.txt";
-        if (common::exists(eka2l1::host_path{ controller_db })) {
+        // 若当前工作目录下不存在 resources/，则回退到可执行文件所在目录（如从仓库根目录或 Finder 启动）
+        if (!common::exists(eka2l1::host_path{ "resources/sprite_norm.vert" })) {
+            char *base_path = SDL_GetBasePath();
+            if (base_path) {
+                const eka2l1::host_path base_root{ base_path };
+                SDL_free(base_path);
+                if (common::exists(eka2l1::add_path(base_root, eka2l1::host_path{ "resources/sprite_norm.vert" }))) {
+                    eka2l1::set_runtime_resource_root(base_root);
+                }
+            }
+        }
+
+        const eka2l1::host_path controller_db = eka2l1::runtime_resource_path(eka2l1::host_path{ "resources/gamecontrollerdb.txt" });
+        if (common::exists(controller_db)) {
             SDL_GameControllerAddMappingsFromFile(controller_db.c_str());
         }
 
