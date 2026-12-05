@@ -158,6 +158,14 @@ if (APPLE)
     # The bundled boost (pulled in by dynarmic) still uses std::unary_function,
     # which libc++ no longer declares in C++17 and later modes.
     add_compile_definitions(_LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION=1)
+
+    if (NOT EKA2L1_IOS AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+        option(EKA2L1_APPLE_M1_OPT "Optimize native macOS arm64 builds for Apple M1 (-mcpu=apple-m1)" ON)
+        if (EKA2L1_APPLE_M1_OPT)
+            add_compile_options($<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-mcpu=apple-m1>)
+            message(STATUS "macOS arm64: Apple M1 optimization enabled (-mcpu=apple-m1)")
+        endif()
+    endif()
 endif()
 
 if (EKA2L1_BUILD_VULKAN_BACKEND)

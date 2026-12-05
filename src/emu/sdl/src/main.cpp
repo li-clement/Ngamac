@@ -23,6 +23,8 @@ int main(int argc, char **argv) {
             opts.mmc_path = argv[++i];
         } else if (std::strcmp(argv[i], "--app") == 0 && i + 1 < argc) {
             opts.auto_launch_app = argv[++i];
+        } else if (std::strcmp(argv[i], "--cpu") == 0 && i + 1 < argc) {
+            opts.cpu_backend = argv[++i];
         } else if (std::strcmp(argv[i], "--fullscreen") == 0) {
             opts.fullscreen = true;
         } else if (std::strcmp(argv[i], "--test-seconds") == 0 && i + 1 < argc) {
@@ -35,6 +37,7 @@ int main(int argc, char **argv) {
                 << "  --rom <SYM.ROM>        Auto-install Symbian/N-Gage ROM if no device installed\n"
                 << "  --mmc <folder>         Mount N-Gage MMC game card folder as drive E:\n"
                 << "  --app <name|hex_uid>   Auto-launch app after boot\n"
+                << "  --cpu <backend>        CPU backend (dynarmic or dyncom)\n"
                 << "  --fullscreen           Start in fullscreen mode\n"
                 << "  --test-seconds <sec>   Auto-exit after N seconds (smoke test)\n";
             return 0;

@@ -14,6 +14,7 @@
 #include <common/resource.h>
 #include <common/thread.h>
 #include <common/version.h>
+#include <cpu/arm_factory.h>
 #include <drivers/itc.h>
 #include <drivers/input/common.h>
 #include <kernel/kernel.h>
@@ -731,13 +732,17 @@ namespace eka2l1::sdl_frontend {
         conf_.storage = host_path{ opts_.data_dir };
         conf_.deserialize();
         conf_.storage = host_path{ opts_.data_dir };
-        conf_.cpu_backend = "dyncom";
+        if (!opts_.cpu_backend.empty()) {
+            conf_.cpu_backend = opts_.cpu_backend;
+        } else if (conf_.cpu_backend.empty() || conf_.cpu_backend == "dyncom") {
+            conf_.cpu_backend = arm::host_can_jit() ? "dynarmic" : "dyncom";
+        }
         conf_.nearest_neighbor_filtering = true;
         if (log::filterings) {
             log::filterings->parse_filter_string(conf_.log_filter);
         }
 
-        LOG_INFO(FRONTEND_CMDLINE, "EKA2L1 SDL Frontend ({}-{}) data_dir={}", GIT_BRANCH, GIT_COMMIT_HASH, opts_.data_dir);
+        LOG_INFO(FRONTEND_CMDLINE, "EKA2L1 SDL Frontend ({}-{}) cpu={} data_dir={}", GIT_BRANCH, GIT_COMMIT_HASH, conf_.cpu_backend, opts_.data_dir);
 
         app_settings_ = std::make_unique<config::app_settings>(&conf_);
         system_create_components comp;

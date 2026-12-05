@@ -38,6 +38,7 @@ namespace eka2l1::sdl_frontend {
         std::string rom_path;
         std::string mmc_path;
         std::string auto_launch_app;
+        std::string cpu_backend;
         bool fullscreen = false;
         int window_width = 1280;
         int window_height = 720;

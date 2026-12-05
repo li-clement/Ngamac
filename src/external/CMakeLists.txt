@@ -338,9 +338,9 @@ option (BUNDLE_SPEEX "Bundle the speex library" ON)
 # Sanitizers come from the global compiler flags, not cubeb's sanitizers-cmake
 option (USE_SANITIZERS "Use sanitizers" OFF)
 
-if (NOT EKA2L1_IOS AND NOT EKA2L1_SDL_FRONTEND AND NOT EKA2L1_PS5)
+if (NOT EKA2L1_IOS AND NOT EKA2L1_PS5 AND (NOT EKA2L1_SDL_FRONTEND OR APPLE))
     # iOS uses a native AURemoteIO audio_driver (see
-    # src/emu/drivers/.../audiounit_ios). SDL2 frontend / PS5 use sdl2_audio_driver.
+    # src/emu/drivers/.../audiounit_ios). Desktop / macOS SDL2 frontend use cubeb (CoreAudio AudioUnit).
     add_subdirectory(cubeb)
 endif()
 

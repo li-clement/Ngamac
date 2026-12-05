@@ -7,6 +7,7 @@
 #include <drivers/audio/backend/sdl2/stream_sdl2.h>
 
 #include <common/log.h>
+#include <common/thread.h>
 
 #include <algorithm>
 #include <cstring>
@@ -25,6 +26,11 @@ namespace eka2l1::drivers {
         }
 
         const std::size_t frames = static_cast<std::size_t>(len) / bytes_per_frame;
+        thread_local bool qos_configured = false;
+        if (!qos_configured) {
+            common::set_thread_priority(common::thread_priority_very_high);
+            qos_configured = true;
+        }
         self->fill_buffer(reinterpret_cast<std::int16_t *>(stream), frames);
     }
 
@@ -34,10 +40,19 @@ namespace eka2l1::drivers {
         , callback_(std::move(callback)) {
         SDL_AudioSpec desired{};
         SDL_AudioSpec obtained{};
-        desired.freq = static_cast<int>(sample_rate ? sample_rate : 48000);
+        const std::uint32_t target_rate = sample_rate ? sample_rate : 48000;
+        desired.freq = static_cast<int>(target_rate);
         desired.format = AUDIO_S16LSB;
         desired.channels = channels ? channels : 2;
-        desired.samples = 1024;
+
+        // 按采样率缩放缓冲区大小（目标约 15~20ms），避免 8kHz/16kHz 下固定 1024 帧造成过大延迟与抖动
+        Uint16 buf_samples = 256;
+        if (target_rate >= 44100) {
+            buf_samples = 512;
+        } else if (target_rate <= 12000) {
+            buf_samples = 128;
+        }
+        desired.samples = buf_samples;
         desired.callback = &sdl2_audio_output_stream::audio_callback_trampoline;
         desired.userdata = this;
 
@@ -90,7 +105,9 @@ namespace eka2l1::drivers {
 
         if (got < frames) {
             std::memset(out + got * channels, 0, (frames - got) * channels * sizeof(std::int16_t));
-            draining_.store(true, std::memory_order_release);
+            if (got == 0) {
+                draining_.store(true, std::memory_order_release);
+            }
         }
 
         const float master = driver_ ? (static_cast<float>(driver_->master_volume()) / 100.0f) : 1.0f;

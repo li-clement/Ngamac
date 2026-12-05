@@ -20,7 +20,7 @@ if (EKA2L1_IOS)
     set(DRIVERS_HWRM_IOS_SRC
             include/drivers/hwrm/backend/vibration_ios.h
             src/hwrm/backend/vibration_ios.mm)
-elseif (EKA2L1_SDL_FRONTEND OR EKA2L1_PS5)
+elseif ((EKA2L1_SDL_FRONTEND AND NOT APPLE) OR EKA2L1_PS5)
     set(DRIVERS_SDL2_AUDIO_SRC
             include/drivers/audio/backend/sdl2/audio_sdl2.h
             include/drivers/audio/backend/sdl2/stream_sdl2.h
@@ -197,7 +197,10 @@ if (EKA2L1_SDL_FRONTEND OR EKA2L1_PS5)
     target_sources(drivers PRIVATE
         src/graphics/backend/context_sdl.h
         src/graphics/backend/context_sdl.cpp)
-    target_compile_definitions(drivers PRIVATE EKA2L1_USE_SDL2_AUDIO=1 EKA2L1_USE_SDL2_GL=1)
+    target_compile_definitions(drivers PRIVATE EKA2L1_USE_SDL2_GL=1)
+    if (NOT APPLE OR EKA2L1_PS5)
+        target_compile_definitions(drivers PRIVATE EKA2L1_USE_SDL2_AUDIO=1)
+    endif()
 endif()
 
 if(WIN32)
@@ -311,7 +314,7 @@ if (EKA2L1_IOS)
         "-framework CoreVideo"
         "-framework CoreGraphics"
         "-framework ImageIO")
-elseif (EKA2L1_SDL_FRONTEND OR EKA2L1_PS5)
+elseif ((EKA2L1_SDL_FRONTEND AND NOT APPLE) OR EKA2L1_PS5)
     target_link_libraries(drivers PRIVATE glad)
 else()
     target_link_libraries(drivers PRIVATE cubeb glad)

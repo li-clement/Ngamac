@@ -99,4 +99,11 @@ if (WIN32)
             "${PROJECT_SOURCE_DIR}/src/external/sdl2/Windows/lib/x64/SDL2.dll"
             "$<TARGET_FILE_DIR:eka2l1_sdl>/SDL2.dll"
     )
+elseif (APPLE AND NOT EKA2L1_IOS)
+    add_custom_command(
+        TARGET eka2l1_sdl
+        POST_BUILD
+        COMMAND codesign --force --sign - --entitlements "${CMAKE_CURRENT_SOURCE_DIR}/entitlements.plist" "$<TARGET_FILE:eka2l1_sdl>"
+        COMMENT "Signing eka2l1_sdl with macOS JIT entitlements"
+    )
 endif()
