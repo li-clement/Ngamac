@@ -15,30 +15,22 @@ namespace eka2l1::sdl_frontend {
 }
 
 @interface EkaMacOSMenuTarget : NSObject
-- (void)onOpenRom:(id)sender;
-- (void)onOpenSysOrSis:(id)sender;
-- (void)onOpenMmcFolder:(id)sender;
+- (void)onOpenFirmware:(id)sender;
+- (void)onOpenGamesFolder:(id)sender;
 @end
 
 @implementation EkaMacOSMenuTarget
-- (void)onOpenRom:(id)sender {
+- (void)onOpenFirmware:(id)sender {
     (void)sender;
     if (eka2l1::sdl_frontend::g_menu_callback) {
-        eka2l1::sdl_frontend::g_menu_callback(eka2l1::sdl_frontend::menu_action::open_rom);
+        eka2l1::sdl_frontend::g_menu_callback(eka2l1::sdl_frontend::menu_action::open_firmware);
     }
 }
 
-- (void)onOpenSysOrSis:(id)sender {
+- (void)onOpenGamesFolder:(id)sender {
     (void)sender;
     if (eka2l1::sdl_frontend::g_menu_callback) {
-        eka2l1::sdl_frontend::g_menu_callback(eka2l1::sdl_frontend::menu_action::open_sys_or_sis);
-    }
-}
-
-- (void)onOpenMmcFolder:(id)sender {
-    (void)sender;
-    if (eka2l1::sdl_frontend::g_menu_callback) {
-        eka2l1::sdl_frontend::g_menu_callback(eka2l1::sdl_frontend::menu_action::open_mmc_folder);
+        eka2l1::sdl_frontend::g_menu_callback(eka2l1::sdl_frontend::menu_action::open_games_folder);
     }
 }
 @end
@@ -114,26 +106,18 @@ namespace eka2l1::sdl_frontend {
 
             NSMenu *file_submenu = [[[NSMenu alloc] initWithTitle:@"文件"] autorelease];
 
-            NSMenuItem *rom_item = [[[NSMenuItem alloc] initWithTitle:@"选择 ROM 文件 (SYM.ROM / SYS.ROM)…"
-                                                               action:@selector(onOpenRom:)
-                                                        keyEquivalent:@"o"] autorelease];
-            [rom_item setTarget:g_menu_target];
-            [file_submenu addItem:rom_item];
+            NSMenuItem *fw_item = [[[NSMenuItem alloc] initWithTitle:@"选择固件 (ROM / SYS / 目录)…"
+                                                              action:@selector(onOpenFirmware:)
+                                                       keyEquivalent:@"o"] autorelease];
+            [fw_item setTarget:g_menu_target];
+            [file_submenu addItem:fw_item];
 
-            NSMenuItem *sys_item = [[[NSMenuItem alloc] initWithTitle:@"选择 SYS / RPKG / SIS 文件…"
-                                                               action:@selector(onOpenSysOrSis:)
-                                                        keyEquivalent:@"i"] autorelease];
-            [sys_item setTarget:g_menu_target];
-            [file_submenu addItem:sys_item];
-
-            [file_submenu addItem:[NSMenuItem separatorItem]];
-
-            NSMenuItem *mmc_item = [[[NSMenuItem alloc] initWithTitle:@"选择游戏卡目录 (MMC / E: 盘)…"
-                                                               action:@selector(onOpenMmcFolder:)
-                                                        keyEquivalent:@"O"] autorelease];
-            [mmc_item setKeyEquivalentModifierMask:(NSEventModifierFlagCommand | NSEventModifierFlagShift)];
-            [mmc_item setTarget:g_menu_target];
-            [file_submenu addItem:mmc_item];
+            NSMenuItem *games_item = [[[NSMenuItem alloc] initWithTitle:@"选择游戏目录…"
+                                                                 action:@selector(onOpenGamesFolder:)
+                                                          keyEquivalent:@"O"] autorelease];
+            [games_item setKeyEquivalentModifierMask:(NSEventModifierFlagCommand | NSEventModifierFlagShift)];
+            [games_item setTarget:g_menu_target];
+            [file_submenu addItem:games_item];
 
             g_file_menu_item = [[NSMenuItem alloc] initWithTitle:@"文件" action:nil keyEquivalent:@""];
             [g_file_menu_item setSubmenu:file_submenu];
@@ -161,18 +145,14 @@ namespace eka2l1::sdl_frontend {
         }
     }
 
-    std::string show_open_rom_dialog() {
-        return run_open_panel(@"选择 ROM 文件 (SYM.ROM / SYS.ROM)", @"选择",
-            YES, NO, @[ @"rom", @"ROM" ]);
+    std::string show_open_firmware_dialog() {
+        // 同时允许选择固件文件（.rom / .sys / .rpkg）或包含固件的文件夹
+        return run_open_panel(@"选择固件 (ROM / SYS 文件或固件目录)", @"选择",
+            YES, YES, @[ @"rom", @"ROM", @"sys", @"SYS", @"rpkg", @"RPKG" ]);
     }
 
-    std::string show_open_sys_or_sis_dialog() {
-        return run_open_panel(@"选择 SYS / RPKG / SIS 文件", @"选择",
-            YES, NO, @[ @"rom", @"ROM", @"sys", @"SYS", @"rpkg", @"RPKG", @"sis", @"SIS", @"sisx", @"SISX" ]);
-    }
-
-    std::string show_open_mmc_folder_dialog() {
-        return run_open_panel(@"选择游戏卡目录 (MMC / E: 盘)", @"挂载",
+    std::string show_open_games_folder_dialog() {
+        return run_open_panel(@"选择游戏目录", @"选择",
             NO, YES, nil);
     }
 }

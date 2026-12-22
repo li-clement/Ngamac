@@ -32,6 +32,8 @@
 #include <cctype>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -74,6 +76,42 @@ namespace eka2l1::sdl_frontend {
                 }
             }
             return {};
+        }
+
+        static void find_firmware_files_in_dir(const fs::path &dir, std::string &rom_out, std::string &rpkg_out) {
+            std::error_code ec;
+            if (!fs::is_directory(dir, ec)) {
+                return;
+            }
+            // 优先匹配 SYM.ROM / SYS.ROM
+            for (const char *preferred : { "SYM.ROM", "SYS.ROM", "sym.rom", "sys.rom" }) {
+                const fs::path cand = dir / preferred;
+                if (rom_out.empty() && fs::is_regular_file(cand, ec)) {
+                    rom_out = cand.string();
+                }
+            }
+            for (const auto &entry : fs::directory_iterator(dir, ec)) {
+                if (!entry.is_regular_file(ec)) {
+                    continue;
+                }
+                const std::string ext = to_lower_ascii(entry.path().extension().string());
+                if (rom_out.empty() && (ext == ".rom" || ext == ".sys")) {
+                    rom_out = entry.path().string();
+                } else if (rpkg_out.empty() && ext == ".rpkg") {
+                    rpkg_out = entry.path().string();
+                }
+            }
+            // 若当前目录未找到，向下再查一层子目录
+            if (rom_out.empty()) {
+                for (const auto &entry : fs::directory_iterator(dir, ec)) {
+                    if (entry.is_directory(ec)) {
+                        find_firmware_files_in_dir(entry.path(), rom_out, rpkg_out);
+                        if (!rom_out.empty()) {
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -152,6 +190,7 @@ namespace eka2l1::sdl_frontend {
         }
 
         fs::create_directories(opts_.data_dir, ec);
+        load_saved_paths();
 
         // 若当前工作目录不可写（如 Finder 双击 .app 时 cwd 为 /），切换到可写的 data_dir，避免日志与 config.yml 写入失败
         if (cwd == "/" || in_macos_app_bundle) {
@@ -418,6 +457,103 @@ namespace eka2l1::sdl_frontend {
         return dvcmngr->total() > 0;
     }
 
+    void app::load_saved_paths() {
+        if (opts_.data_dir.empty()) {
+            return;
+        }
+        std::error_code ec;
+        const fs::path cfg_path = fs::path(opts_.data_dir) / "sdl_paths.cfg";
+        std::ifstream in(cfg_path);
+        if (!in.is_open()) {
+            return;
+        }
+        std::string line;
+        while (std::getline(in, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
+                line.pop_back();
+            }
+            if (line.rfind("rom=", 0) == 0 && opts_.rom_path.empty()) {
+                const std::string val = line.substr(4);
+                if (!val.empty() && fs::exists(val, ec)) {
+                    opts_.rom_path = val;
+                }
+            } else if (line.rfind("games=", 0) == 0 && opts_.mmc_path.empty()) {
+                const std::string val = line.substr(6);
+                if (!val.empty() && fs::is_directory(val, ec)) {
+                    opts_.mmc_path = val;
+                }
+            }
+        }
+    }
+
+    void app::save_paths() const {
+        if (opts_.data_dir.empty()) {
+            return;
+        }
+        const fs::path cfg_path = fs::path(opts_.data_dir) / "sdl_paths.cfg";
+        std::ofstream out(cfg_path, std::ios::trunc);
+        if (!out.is_open()) {
+            return;
+        }
+        if (!opts_.rom_path.empty()) {
+            out << "rom=" << opts_.rom_path << "\n";
+        }
+        if (!opts_.mmc_path.empty()) {
+            out << "games=" << opts_.mmc_path << "\n";
+        }
+    }
+
+    bool app::install_firmware_from_path(const std::string &path) {
+        if (path.empty() || !symsys_) {
+            return false;
+        }
+        std::error_code ec;
+        std::string rom_file;
+        std::string rpkg_file;
+
+        const fs::path p(path);
+        if (fs::is_directory(p, ec)) {
+            find_firmware_files_in_dir(p, rom_file, rpkg_file);
+        } else if (fs::is_regular_file(p, ec)) {
+            const std::string ext = to_lower_ascii(p.extension().string());
+            if (ext == ".rpkg") {
+                rpkg_file = path;
+                std::string dummy_rpkg;
+                find_firmware_files_in_dir(p.parent_path(), rom_file, dummy_rpkg);
+                if (rom_file.empty()) {
+                    rom_file = opts_.rom_path;
+                }
+            } else {
+                rom_file = path;
+                // 自动检测同目录下的 .rpkg（如有）
+                std::string dummy_rom;
+                find_firmware_files_in_dir(p.parent_path(), dummy_rom, rpkg_file);
+            }
+        }
+
+        if (rom_file.empty()) {
+            std::lock_guard<std::mutex> guard(ui_mutex_);
+            status_message_ = "NO ROM/SYS FILE FOUND IN SELECTED PATH";
+            update_overlay_locked();
+            return false;
+        }
+
+        if (!install_rom_from_file(rom_file, rpkg_file)) {
+            return false;
+        }
+
+        save_paths();
+        if (!device_booted_) {
+            boot_device_if_ready();
+        }
+        {
+            std::lock_guard<std::mutex> guard(ui_mutex_);
+            status_message_ = "FIRMWARE READY: " + fs::path(rom_file).filename().string();
+        }
+        refresh_app_list();
+        return true;
+    }
+
     bool app::install_rom_if_needed() {
         device_manager *dvcmngr = symsys_->get_device_manager();
         if (!dvcmngr) {
@@ -427,11 +563,11 @@ namespace eka2l1::sdl_frontend {
             return true;
         }
         if (opts_.rom_path.empty()) {
-            LOG_WARN(FRONTEND_CMDLINE, "No Symbian/N-Gage device installed and no SYM.ROM found.");
-            status_message_ = "NO ROM FOUND - USE FILE MENU OR PRESS F3";
+            LOG_WARN(FRONTEND_CMDLINE, "No Symbian/N-Gage device installed and no firmware found.");
+            status_message_ = "SELECT FIRMWARE (CMD+O / F3) AND GAMES FOLDER (F4)";
             return false;
         }
-        return install_rom_from_file(opts_.rom_path);
+        return install_firmware_from_path(opts_.rom_path);
     }
 
     void app::boot_device_if_ready() {
@@ -474,139 +610,113 @@ namespace eka2l1::sdl_frontend {
         device_booted_ = true;
     }
 
-    void app::handle_sys_or_sis_file(const std::string &file_path) {
-        if (file_path.empty() || !symsys_) {
-            return;
-        }
-        const std::string ext = to_lower_ascii(fs::path(file_path).extension().string());
-
-        if (ext == ".sis" || ext == ".sisx") {
-            if (!device_booted_) {
-                std::lock_guard<std::mutex> guard(ui_mutex_);
-                status_message_ = "SELECT ROM FIRST BEFORE INSTALLING SIS";
-                update_overlay_locked();
-                return;
-            }
-            manager::packages *pkgmngr = symsys_->get_packages();
-            if (!pkgmngr) {
-                return;
-            }
-            const auto res = pkgmngr->install_package(host_path{ file_path }, drive_c, nullptr, nullptr, true, false);
-            if (res == package::installation_result_success) {
-                if (alserv_) {
-                    alserv_->rescan_registries(symsys_->get_io_system());
-                }
-                {
-                    std::lock_guard<std::mutex> guard(ui_mutex_);
-                    status_message_ = "SIS INSTALLED: " + fs::path(file_path).filename().string();
-                }
-                refresh_app_list();
-            } else {
-                std::lock_guard<std::mutex> guard(ui_mutex_);
-                status_message_ = "SIS INSTALL FAILED";
-                update_overlay_locked();
-            }
-            return;
-        }
-
-        if (ext == ".rpkg") {
-            std::string rom_to_use = opts_.rom_path;
-            if (rom_to_use.empty()) {
-                rom_to_use = show_open_rom_dialog();
-            }
-            if (rom_to_use.empty()) {
-                std::lock_guard<std::mutex> guard(ui_mutex_);
-                status_message_ = "RPKG REQUIRES A ROM FILE";
-                update_overlay_locked();
-                return;
-            }
-            if (install_rom_from_file(rom_to_use, file_path)) {
-                if (!device_booted_) {
-                    boot_device_if_ready();
-                }
-                std::lock_guard<std::mutex> guard(ui_mutex_);
-                status_message_ = "RPKG + ROM INSTALLED";
-                update_overlay_locked();
-            }
-            return;
-        }
-
-        // .rom / .sys 等系统固件 ROM 文件直接作为 ROM 安装
-        if (install_rom_from_file(file_path)) {
-            if (!device_booted_) {
-                boot_device_if_ready();
-            }
-            std::lock_guard<std::mutex> guard(ui_mutex_);
-            status_message_ = "ROM LOADED: " + fs::path(file_path).filename().string();
-            update_overlay_locked();
-        }
-    }
-
     void app::handle_pending_menu_action() {
         const menu_action act = pending_menu_action_.exchange(menu_action::none);
         if (act == menu_action::none) {
             return;
         }
 
-        if (act == menu_action::open_rom) {
-            const std::string chosen = show_open_rom_dialog();
-            if (!chosen.empty() && install_rom_from_file(chosen)) {
-                if (!device_booted_) {
-                    boot_device_if_ready();
-                }
-                std::lock_guard<std::mutex> guard(ui_mutex_);
-                status_message_ = "ROM LOADED: " + fs::path(chosen).filename().string();
-                update_overlay_locked();
-            }
-        } else if (act == menu_action::open_sys_or_sis) {
-            const std::string chosen = show_open_sys_or_sis_dialog();
+        if (act == menu_action::open_firmware) {
+            const std::string chosen = show_open_firmware_dialog();
             if (!chosen.empty()) {
-                handle_sys_or_sis_file(chosen);
+                install_firmware_from_path(chosen);
             }
-        } else if (act == menu_action::open_mmc_folder) {
-            const std::string chosen = show_open_mmc_folder_dialog();
+        } else if (act == menu_action::open_games_folder) {
+            const std::string chosen = show_open_games_folder_dialog();
             if (!chosen.empty()) {
                 opts_.mmc_path = chosen;
+                save_paths();
                 mount_mmc_if_available();
-                if (alserv_) {
-                    alserv_->rescan_registries(symsys_->get_io_system());
-                }
-                {
-                    std::lock_guard<std::mutex> guard(ui_mutex_);
-                    status_message_ = "MOUNTED E: " + mmc_label_;
-                }
                 refresh_app_list();
+                std::lock_guard<std::mutex> guard(ui_mutex_);
+                if (!device_booted_) {
+                    status_message_ = "FOUND " + std::to_string(apps_.size()) + " GAMES - SELECT FIRMWARE (CMD+O / F3) TO PLAY";
+                } else {
+                    status_message_ = "FOUND " + std::to_string(apps_.size()) + " GAMES IN " + mmc_label_;
+                }
+                update_overlay_locked();
             }
         }
     }
 
-    void app::mount_mmc_if_available() {
-        if (opts_.mmc_path.empty() || !symsys_) {
-            mmc_label_ = "NONE";
+    void app::mount_mmc_path(const std::string &mmc_dir) {
+        if (mmc_dir.empty() || !symsys_) {
             return;
         }
-
         io_system *io = symsys_->get_io_system();
         if (!io) {
             return;
         }
-
         io->unmount(drive_e);
         io->mount_physical_path(drive_e, drive_media::physical,
-            io_attrib_removeable, host_path{ opts_.mmc_path });
+            io_attrib_removeable, host_path{ mmc_dir });
+        LOG_INFO(FRONTEND_CMDLINE, "Mounted MMC game card on drive E: {}", mmc_dir);
+    }
 
-        std::error_code ec;
+    void app::mount_mmc_if_available() {
+        if (opts_.mmc_path.empty()) {
+            mmc_label_ = "NONE";
+            return;
+        }
+
         mmc_label_ = fs::path(opts_.mmc_path).filename().string();
         if (mmc_label_.empty()) {
             mmc_label_ = opts_.mmc_path;
         }
-        LOG_INFO(FRONTEND_CMDLINE, "Mounted MMC game card on drive E: {}", opts_.mmc_path);
+
+        if (!symsys_) {
+            return;
+        }
+
+        const fs::path games_root(opts_.mmc_path);
+        if (directory_looks_like_mmc(games_root)) {
+            mount_mmc_path(opts_.mmc_path);
+        } else {
+            const std::string first_mmc = find_first_mmc_in(games_root);
+            if (!first_mmc.empty()) {
+                mount_mmc_path(first_mmc);
+            }
+        }
     }
 
     void app::refresh_app_list() {
+        std::error_code ec;
+        const bool has_games_dir = !opts_.mmc_path.empty() && fs::is_directory(opts_.mmc_path, ec);
+        const bool single_mmc_dir = has_games_dir && directory_looks_like_mmc(opts_.mmc_path);
+
+        // 若用户选择了单个游戏卡目录且固件已就绪，挂载并重新扫描注册表
+        if (single_mmc_dir && symsys_ && alserv_) {
+            mount_mmc_path(opts_.mmc_path);
+            alserv_->rescan_registries(symsys_->get_io_system());
+        }
+
         std::lock_guard<std::mutex> guard(ui_mutex_);
         apps_.clear();
 
+        if (has_games_dir && !single_mmc_dir) {
+            // 多游戏目录模式：直接扫描目录内的每个游戏子目录和 .sis/.sisx 文件
+            for (const auto &item : fs::directory_iterator(opts_.mmc_path, ec)) {
+                if (item.is_directory(ec)) {
+                    const std::string found_mmc = find_first_mmc_in(item.path());
+                    if (!found_mmc.empty()) {
+                        app_list_entry entry;
+                        entry.name = item.path().filename().string();
+                        entry.mmc_dir = found_mmc;
+                        apps_.push_back(std::move(entry));
+                    }
+                } else if (item.is_regular_file(ec)) {
+                    const std::string ext = to_lower_ascii(item.path().extension().string());
+                    if (ext == ".sis" || ext == ".sisx") {
+                        app_list_entry entry;
+                        entry.name = item.path().stem().string();
+                        entry.sis_path = item.path().string();
+                        apps_.push_back(std::move(entry));
+                    }
+                }
+            }
+        }
+
+        // 合并已安装的应用（单卡模式列出 E:/C: 全部游戏；多游戏目录模式补充 C: 上已装游戏及可选系统应用）
         if (alserv_) {
             auto &regs = alserv_->get_registerations();
             for (auto &reg : regs) {
@@ -615,6 +725,10 @@ namespace eka2l1::sdl_frontend {
                 }
                 const bool sys_app = is_system_app(reg);
                 if (!show_system_apps_ && sys_app) {
+                    continue;
+                }
+                // 多游戏目录模式下，跳过当前恰好挂载在 E: 盘的重复项（已由文件夹列表展示）
+                if (has_games_dir && !single_mmc_dir && reg.land_drive == drive_e) {
                     continue;
                 }
                 app_list_entry entry;
@@ -629,39 +743,22 @@ namespace eka2l1::sdl_frontend {
                 entry.is_system = sys_app;
                 apps_.push_back(std::move(entry));
             }
-        }
-
-        // If no user apps exist yet, automatically show system apps so the menu is never empty.
-        if (apps_.empty() && !show_system_apps_ && alserv_) {
-            show_system_apps_ = true;
-            auto &regs = alserv_->get_registerations();
-            for (auto &reg : regs) {
-                if (reg.caps.is_hidden) {
-                    continue;
-                }
-                app_list_entry entry;
-                entry.uid = reg.mandatory_info.uid;
-                entry.name = common::ucs2_to_utf8(reg.mandatory_info.long_caption.to_std_string(nullptr));
-                if (entry.name.empty()) {
-                    entry.name = "UNNAMED APP";
-                }
-                entry.is_system = is_system_app(reg);
-                apps_.push_back(std::move(entry));
-            }
+        } else if (single_mmc_dir) {
+            // 固件尚未选择时，也先展示当前游戏卡目录名
+            app_list_entry entry;
+            entry.name = fs::path(opts_.mmc_path).filename().string();
+            entry.mmc_dir = opts_.mmc_path;
+            apps_.push_back(std::move(entry));
         }
 
         std::sort(apps_.begin(), apps_.end(), [](const app_list_entry &a, const app_list_entry &b) {
             if (a.is_system != b.is_system) {
                 return !a.is_system;
             }
-            return a.name < b.name;
+            return to_lower_ascii(a.name) < to_lower_ascii(b.name);
         });
 
-        LOG_INFO(FRONTEND_CMDLINE, "Discovered {} Symbian/N-Gage apps:", apps_.size());
-        for (const auto &entry : apps_) {
-            LOG_INFO(FRONTEND_CMDLINE, "  [0x{:08X}] {}{}", entry.uid, entry.name, entry.is_system ? " (sys)" : "");
-        }
-
+        LOG_INFO(FRONTEND_CMDLINE, "Listed {} games/apps", apps_.size());
         if (selected_app_ >= static_cast<int>(apps_.size())) {
             selected_app_ = apps_.empty() ? 0 : static_cast<int>(apps_.size()) - 1;
         }
@@ -721,29 +818,100 @@ namespace eka2l1::sdl_frontend {
         }
 
         const std::string needle = to_lower_ascii(query);
-        std::uint32_t matched_uid = 0;
+        int matched_index = -1;
         {
             std::lock_guard<std::mutex> guard(ui_mutex_);
-            for (const auto &entry : apps_) {
-                if (to_lower_ascii(entry.name).find(needle) != std::string::npos) {
-                    matched_uid = entry.uid;
+            for (int i = 0; i < static_cast<int>(apps_.size()); ++i) {
+                if (to_lower_ascii(apps_[static_cast<std::size_t>(i)].name).find(needle) != std::string::npos) {
+                    matched_index = i;
                     break;
                 }
             }
         }
-        return matched_uid != 0 ? launch_app_by_uid(matched_uid) : false;
+        if (matched_index >= 0) {
+            {
+                std::lock_guard<std::mutex> guard(ui_mutex_);
+                selected_app_ = matched_index;
+            }
+            launch_selected_app();
+            return app_running_.load();
+        }
+        return false;
     }
 
     void app::launch_selected_app() {
-        std::uint32_t uid = 0;
+        app_list_entry chosen;
         {
             std::lock_guard<std::mutex> guard(ui_mutex_);
             if (apps_.empty() || selected_app_ < 0 || selected_app_ >= static_cast<int>(apps_.size())) {
                 return;
             }
-            uid = apps_[static_cast<std::size_t>(selected_app_)].uid;
+            chosen = apps_[static_cast<std::size_t>(selected_app_)];
         }
-        launch_app_by_uid(uid);
+
+        if (!device_booted_ || !symsys_ || !alserv_) {
+            std::lock_guard<std::mutex> guard(ui_mutex_);
+            status_message_ = "SELECT FIRMWARE FIRST (CMD+O / F3)";
+            update_overlay_locked();
+            return;
+        }
+
+        if (chosen.uid != 0) {
+            launch_app_by_uid(chosen.uid);
+            return;
+        }
+
+        if (!chosen.mmc_dir.empty()) {
+            mount_mmc_path(chosen.mmc_dir);
+            alserv_->rescan_registries(symsys_->get_io_system());
+
+            std::uint32_t found_uid = 0;
+            auto &regs = alserv_->get_registerations();
+            for (auto &reg : regs) {
+                if (!reg.caps.is_hidden && reg.land_drive == drive_e) {
+                    found_uid = reg.mandatory_info.uid;
+                    break;
+                }
+            }
+            if (found_uid != 0) {
+                launch_app_by_uid(found_uid);
+            } else {
+                std::lock_guard<std::mutex> guard(ui_mutex_);
+                status_message_ = "NO LAUNCHABLE APP IN " + chosen.name;
+                update_overlay_locked();
+            }
+            return;
+        }
+
+        if (!chosen.sis_path.empty()) {
+            manager::packages *pkgmngr = symsys_->get_packages();
+            if (!pkgmngr) {
+                return;
+            }
+            std::unordered_set<std::uint32_t> before_uids;
+            for (auto &reg : alserv_->get_registerations()) {
+                before_uids.insert(reg.mandatory_info.uid);
+            }
+            const auto res = pkgmngr->install_package(host_path{ chosen.sis_path }, drive_c, nullptr, nullptr, true, false);
+            if (res == package::installation_result_success) {
+                alserv_->rescan_registries(symsys_->get_io_system());
+                std::uint32_t new_uid = 0;
+                for (auto &reg : alserv_->get_registerations()) {
+                    if (!reg.caps.is_hidden && before_uids.find(reg.mandatory_info.uid) == before_uids.end()) {
+                        new_uid = reg.mandatory_info.uid;
+                        break;
+                    }
+                }
+                refresh_app_list();
+                if (new_uid != 0) {
+                    launch_app_by_uid(new_uid);
+                }
+            } else {
+                std::lock_guard<std::mutex> guard(ui_mutex_);
+                status_message_ = "SIS INSTALL FAILED: " + chosen.name;
+                update_overlay_locked();
+            }
+        }
     }
 
     void app::on_system_reset(eka2l1::system *the_sys) {
@@ -1035,8 +1203,8 @@ namespace eka2l1::sdl_frontend {
                 launch_app_by_query(opts_.auto_launch_app);
             }
         } else {
-            std::lock_guard<std::mutex> guard(ui_mutex_);
-            update_overlay_locked();
+            mount_mmc_if_available();
+            refresh_app_list();
         }
 
         return true;
@@ -1170,15 +1338,11 @@ namespace eka2l1::sdl_frontend {
                 return;
             }
             if (ev.keysym.sym == SDLK_F3) {
-                pending_menu_action_.store(menu_action::open_rom);
+                pending_menu_action_.store(menu_action::open_firmware);
                 return;
             }
             if (ev.keysym.sym == SDLK_F4) {
-                pending_menu_action_.store(menu_action::open_sys_or_sis);
-                return;
-            }
-            if (ev.keysym.sym == SDLK_F5) {
-                pending_menu_action_.store(menu_action::open_mmc_folder);
+                pending_menu_action_.store(menu_action::open_games_folder);
                 return;
             }
         }

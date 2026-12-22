@@ -14,6 +14,8 @@ namespace eka2l1::sdl_frontend {
         std::uint32_t uid = 0;
         std::string name;
         bool is_system = false;
+        std::string mmc_dir;
+        std::string sis_path;
     };
 
     struct virtual_key_entry {

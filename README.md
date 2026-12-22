@@ -29,7 +29,7 @@
   - Supports runtime switching via `--backend <metal|opengl>` in `eka2l1_sdl`, and automatic fallback to OpenGL in the Qt frontend if Metal initialization fails.
 - **Qt-free SDL2 Frontend (`eka2l1_sdl`)**:
   - Standalone SDL2 windowing, keyboard & game controller mapping, built-in app launcher menu, and virtual Numpad overlay without Qt dependencies.
-  - Native macOS **File** menu bar & keyboard shortcuts for selecting `SYM.ROM` / `SYS.ROM`, `RPKG` / `SIS` / `SISX` packages, and N-Gage MMC game card folders at runtime.
+  - Native macOS **File** menu bar & keyboard shortcuts for selecting firmware (`SYM.ROM` / `SYS.ROM` / folder with `.rpkg`) and a games directory (multi-game folder, single MMC folder, or `.sis` / `.sisx`), with paths saved automatically.
 - **macOS & Apple Silicon Tuning**:
   - Automatic `-mcpu=apple-m1` optimization on native `arm64` macOS builds (`EKA2L1_APPLE_M1_OPT=ON`).
   - Automatic post-build `codesign` with JIT entitlements ([entitlements.plist](src/emu/sdl/entitlements.plist)).
@@ -81,9 +81,8 @@ Useful CMake flags on macOS:
 | `F1` | Toggle launcher menu overlay |
 | `Tab` | Toggle virtual Numpad overlay |
 | `F2` | Toggle system apps visibility in menu |
-| `⌘O` / `F3` | Select ROM file (`SYM.ROM` / `SYS.ROM`) |
-| `⌘I` / `F4` | Select `SYS` / `RPKG` / `SIS` / `SISX` file |
-| `⇧⌘O` / `F5` | Select MMC game card folder (`E:` drive) |
+| `⌘O` / `F3` | Select firmware (`SYM.ROM` / `SYS.ROM` / folder) |
+| `⇧⌘O` / `F4` | Select games folder (multi-game / MMC / `.sis`) |
 | `Arrow Keys` / `Enter` / `Space` | D-Pad & Center OK |
 | `Q` / `E` | Left / Right Softkey |
 | `Z` / `X` | N-Gage Action A (`5`) / Action B (`7`) |

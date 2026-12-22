@@ -219,13 +219,13 @@ namespace eka2l1::sdl_frontend {
         draw_text(16, 12, "NGAGE / EKA2L1 SDL", 0xF8FAFCFF, 2);
         draw_text(430, 16, "PS5-READY EDITION", 0x38BDF8FF, 1);
 
-        // Device & MMC info bar
+        // Firmware & Games directory info bar
         fill_rect(16, 54, WIDTH - 32, 38, 0x111827F0);
         draw_rect_outline(16, 54, WIDTH - 32, 38, 0x334155FF);
-        draw_text(26, 62, "DEVICE: " + device_label, 0xE2E8F0FF, 1, 90);
-        draw_text(26, 76, "CARD E: " + mmc_label, 0x94A3B8FF, 1, 90);
+        draw_text(26, 62, "FIRMWARE: " + device_label, 0xE2E8F0FF, 1, 90);
+        draw_text(26, 76, "GAMES:    " + mmc_label, 0x94A3B8FF, 1, 90);
 
-        // App list frame
+        // Game list frame
         fill_rect(16, 100, WIDTH - 32, 198, 0x0F172AF0);
         draw_rect_outline(16, 100, WIDTH - 32, 198, 0x334155FF);
 
@@ -238,8 +238,9 @@ namespace eka2l1::sdl_frontend {
         start = std::clamp(start, 0, std::max(0, total - max_visible));
 
         if (apps.empty()) {
-            draw_text(32, 140, "NO SYMBIAN / NGAGE APPS FOUND.", 0xFBBF24FF, 1);
-            draw_text(32, 160, "PRESS F3 (ROM) / F4 (SYS/SIS) / F5 (MMC) OR USE FILE MENU", 0x94A3B8FF, 1);
+            draw_text(32, 136, "NO GAMES LISTED YET.", 0xFBBF24FF, 1);
+            draw_text(32, 158, "1. SELECT FIRMWARE     (FILE MENU / CMD+O / F3)", 0xCBD5E1FF, 1);
+            draw_text(32, 178, "2. SELECT GAMES FOLDER (FILE MENU / SHIFT+CMD+O / F4)", 0xCBD5E1FF, 1);
         } else {
             for (int row = 0; row < max_visible && (start + row) < total; ++row) {
                 const int idx = start + row;
@@ -250,11 +251,11 @@ namespace eka2l1::sdl_frontend {
                     fill_rect(22, ry - 2, WIDTH - 44, 18, 0x1D4ED8FF);
                 }
 
-                char prefix[16];
-                std::snprintf(prefix, sizeof(prefix), "%s [%08X] ", is_sel ? ">" : " ", entry.uid);
-                std::string line = std::string(prefix) + entry.name;
+                std::string line = std::string(is_sel ? "> " : "  ") + entry.name;
                 if (entry.is_system) {
                     line += " (SYS)";
+                } else if (!entry.sis_path.empty()) {
+                    line += " [SIS]";
                 }
                 draw_text(28, ry + 3, line, is_sel ? 0xFFFFFFFF : 0xCBD5E1FF, 1, 92);
             }
@@ -266,12 +267,13 @@ namespace eka2l1::sdl_frontend {
         if (!status_message.empty()) {
             draw_text(26, 312, status_message, 0x38BDF8FF, 1, 92);
         } else {
-            draw_text(26, 312, app_running ? "GAME RUNNING - PRESS R3 / F1 TO RESUME" : "SELECT A GAME AND PRESS ENTER (F3:ROM F4:SYS/SIS F5:MMC)", 0x94A3B8FF, 1, 92);
+            draw_text(26, 312, app_running ? "GAME RUNNING - PRESS F1 / R3 TO RESUME" : "UP/DOWN: SELECT GAME  |  ENTER: PLAY", 0x94A3B8FF, 1, 92);
         }
 
-        std::string controls = "F3:ROM | F4:SYS/SIS | F5:MMC | F2:SYS=";
-        controls += (show_system_apps ? "ON" : "OFF");
-        controls += " | F1:GAME | TAB:NUMPAD";
+        std::string controls = "F3:FIRMWARE | F4:GAMES DIR | ENTER:PLAY | F1:GAME | TAB:NUMPAD";
+        if (show_system_apps) {
+            controls += " | F2:SYS=ON";
+        }
         draw_text(26, 330, controls, 0xE2E8F0FF, 1, 94);
     }
 

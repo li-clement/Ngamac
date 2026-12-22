@@ -118,12 +118,15 @@ namespace eka2l1::sdl_frontend {
         void shutdown_emulator();
 
         void auto_discover_paths();
+        void load_saved_paths();
+        void save_paths() const;
         bool install_rom_if_needed();
         bool install_rom_from_file(const std::string &rom_path, const std::string &rpkg_path = {});
-        void handle_sys_or_sis_file(const std::string &file_path);
+        bool install_firmware_from_path(const std::string &path);
         void boot_device_if_ready();
         void handle_pending_menu_action();
         void mount_mmc_if_available();
+        void mount_mmc_path(const std::string &mmc_dir);
         void refresh_app_list();
         void launch_selected_app();
         bool launch_app_by_uid(std::uint32_t uid);
