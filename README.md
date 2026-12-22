@@ -23,10 +23,10 @@
 ## Key Features
 
 - **Native Metal Graphics Backend (macOS Default)**:
-  - Enabled by default on Apple platforms via `EKA2L1_ENABLE_METAL=ON` (`EKA2L1_HAS_METAL=1`), linking `Metal.framework` and `QuartzCore.framework`.
-  - Integrates 2D rendering (sprites, brushes, masks, lines, polygons), dynamic 2D PSO caching, offscreen bitmap compositing/readback, pixel format unpacking, and the SDL2 overlay UI.
+  - Enabled by default on Apple platforms via `EKA2L1_ENABLE_METAL=ON` (`EKA2L1_HAS_METAL=1`), linking `Metal.framework`, `QuartzCore.framework`, `glslang`, and `SPIRV-Cross` (`EKA2L1_METAL_HAS_SPIRV_CROSS=1`).
+  - **2D & Compositing (Phase 1)**: Supports Symbian/N-Gage 2D rendering (sprites, brushes, masks, lines, polygons), dynamic 2D PSO caching, offscreen bitmap compositing/readback, pixel format unpacking, and the SDL2 overlay UI.
+  - **3D & Shader Translation (Phase 2)**: Translates GLES1/GLES2 shaders (`GLSL 100/120/140/300es` → SPIR-V → MSL) via `glslang` + `SPIRV-Cross` with automatic `std140` UBO/struct/array/sampler reflection, 3D `MTLRenderPipelineState` & `MTLDepthStencilState` caching, `draw_array`/`draw_indexed`, and depth/stencil attachments.
   - Supports runtime switching via `--backend <metal|opengl>` in `eka2l1_sdl`, and automatic fallback to OpenGL in the Qt frontend if Metal initialization fails.
-  - *Status Note*: Phase 1 (2D Symbian/N-Gage rendering & overlay UI) is wired up; Phase 2 (3D GLES1/GLES2 GLSL-to-MSL shader translation) is still in progress. For 3D titles, pass `--backend opengl`.
 - **Qt-free SDL2 Frontend (`eka2l1_sdl`)**:
   - Standalone SDL2 windowing, keyboard & game controller mapping, built-in app launcher menu, and virtual Numpad overlay without Qt dependencies.
 - **macOS & Apple Silicon Tuning**:
@@ -39,7 +39,7 @@
 
 ## Building (macOS SDL2 Frontend)
 
-Make sure submodules are initialized and dependencies (CMake, Ninja, SDL2, etc.) are installed:
+Make sure submodules are initialized and dependencies (`cmake`, `ninja`, `sdl2`, `glslang`, `spirv-cross` via Homebrew on macOS) are installed:
 
 ```bash
 git submodule update --init --recursive

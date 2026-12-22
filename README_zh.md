@@ -23,10 +23,10 @@
 ## 主要特性
 
 - **原生 Metal 图形后端（macOS 默认启用）**：
-  - 在 Apple 平台上默认通过 `EKA2L1_ENABLE_METAL=ON`（定义 `EKA2L1_HAS_METAL=1`）启用，自动链接 `Metal.framework` 与 `QuartzCore.framework`。
-  - 完整打通 Phase 1 的 2D 渲染管线（精灵、画刷、遮罩、线条与多边形）、动态 2D PSO 缓存、离屏位图合成与纹理回读、源像素格式解包以及 SDL2 菜单叠加层。
-  - 支持在 `eka2l1_sdl` 中通过 `--backend <metal|opengl>` 手动切换后端；Qt 前端在 Metal 初始化失败时自动回退 OpenGL。
-  - *状态说明*：Phase 2 的 3D GLES1/GLES2 着色器（GLSL → MSL）转译仍在完善中；运行 3D 游戏时可使用 `--backend opengl`。
+  - 在 Apple 平台上默认通过 `EKA2L1_ENABLE_METAL=ON`（定义 `EKA2L1_HAS_METAL=1`）启用，自动链接 `Metal.framework`、`QuartzCore.framework` 以及 `glslang` / `SPIRV-Cross`（`EKA2L1_METAL_HAS_SPIRV_CROSS=1`）。
+  - **2D 与合成（Phase 1）**：支持 Symbian/N-Gage 2D 渲染（精灵、画刷、遮罩、线条与多边形）、动态 2D PSO 缓存、离屏位图合成与回读、源像素格式解包以及 SDL2 菜单叠加层。
+  - **3D 与着色器转译（Phase 2）**：基于 `glslang` + `SPIRV-Cross` 将 GLES1/GLES2 着色器（`GLSL 100/120/140/300es` → SPIR-V → MSL）自动转译与反射（含 `std140` UBO、结构体/数组 uniform 与采样器槽位映射），支持 3D `MTLRenderPipelineState` / `MTLDepthStencilState` 缓存、`draw_array` / `draw_indexed` 及深度/模板附件。
+  - 支持在 `eka2l1_sdl` 中通过 `--backend <metal|opengl>` 手动切换后端进行对照排查；Qt 前端在 Metal 初始化失败时自动回退 OpenGL。
 - **无 Qt 的独立 SDL2 前端（`eka2l1_sdl`）**：
   - 集成窗口管理、键盘与手柄映射、内置应用启动器菜单以及虚拟数字键盘（Numpad Overlay），无需安装 Qt。
 - **macOS 与 Apple Silicon 优化**：
@@ -39,7 +39,7 @@
 
 ## 编译指南（macOS SDL2 前端）
 
-请先初始化子模块并确保已安装 CMake、Ninja、SDL2 等基础依赖：
+请先初始化子模块并确保已安装基础依赖（macOS 可通过 Homebrew 安装 `cmake`、`ninja`、`sdl2`、`glslang`、`spirv-cross`）：
 
 ```bash
 git submodule update --init --recursive
