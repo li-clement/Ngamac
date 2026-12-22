@@ -1,65 +1,68 @@
-<div class="header">
-  <p align="center">
-     <img src="https://i.imgur.com/FasrbKV.png" width="256">
-     <!-- Margin not working for some reasons! Tried to fix it by searching but not working! Feel free to submit a patch! -->
-     &nbsp;
-     <!-- Old link: https://femto.pw/rasu.gif -->
-     <img src="https://raw.githubusercontent.com/EKA2L1/eka2l1.github.io/main/assets/main/logo.gif">
-  </p>
+<div align="center">
 
-  <p align="center">
-    <a href="https://github.com/EKA2L1/EKA2L1/actions?query=branch%3Amaster"><img src="https://github.com/eka2l1/eka2l1/workflows/C/C++%20CI/badge.svg"></a>
-    <a href="https://crowdin.com/project/eka2l1"><img src="https://badges.crowdin.net/eka2l1/localized.svg"></a>
-  </p>
+# Ngamac
 
-  <h3 align="center">Symbian OS/N-Gage emulator, written in C++ 17.</h3>
+**macOS (Apple Silicon) & Qt-free SDL2 Frontend for EKA2L1 — Symbian OS / N-Gage Emulator**
+
+[English](README.md) | [简体中文](README_zh.md)
+
+[![License: GPL v2+](https://img.shields.io/badge/License-GPL%20v2%2B-blue.svg)](LICENSE)
+
+<img src="screenshots/ngamac_sdl2_macos.png" alt="Ngamac SDL2 on macOS" width="760">
+
 </div>
 
 ---
 
-The emulator *emulates* Symbian OS/N-Gage's kernel, and *reimplement* most of its critical app servers and libraries. 
+## Overview
 
-### Download Builds/Artifacts:
+**Ngamac** is a macOS-focused fork and extension of [**EKA2L1**](https://github.com/EKA2L1/EKA2L1), written in C++20. It introduces a lightweight, **Qt-free SDL2 frontend** (`eka2l1_sdl`) tailored for Apple Silicon macOS (with experimental Metal graphics backend scaffolding and PS5 toolchain scaffolding).
 
-- Builds/Artifacts for Windows, OSX, Linux and Android are provided through Github Actions. Click on the [***Releases***](https://github.com/EKA2L1/EKA2L1/releases/tag/continous) section to get the newest stable build.
+> **Note:** This repository contains source code only. No Symbian/N-Gage firmware (`SYM.ROM`), binaries, or copyrighted game files are included.
 
-    - **Note:** There's no official maintainer for OSX and Linux versions of the emulator. Please report to the developers through issues if versions for these OSes are not working.
+## Key Features
 
-### Compatibility:
-- At the moment the emulator supports:
-    - Almost all official N-Gage/N-Gage 2.0 official libraries
-    - Most of Symbian's game libraries from S60v1 to Symbian Belle
-    - A limited subsets of Symbian applications.
+- **Qt-free SDL2 Frontend (`eka2l1_sdl`)**: Standalone SDL2 windowing, input handling, and in-app overlay UI without Qt dependencies.
+- **macOS & Apple Silicon Tuning**:
+  - Automatic `-mcpu=apple-m1` optimization on native `arm64` macOS builds (`EKA2L1_APPLE_M1_OPT=ON`).
+  - Automatic post-build `codesign` with JIT entitlements ([entitlements.plist](src/emu/sdl/entitlements.plist)).
+  - Auto-selects `dynarmic` JIT when permitted by the host, falling back to `dyncom` (overrideable with `--cpu`).
+  - Uses `cubeb` (CoreAudio) for low-latency audio on macOS, with an SDL2 audio backend for non-Apple targets.
+- **Convenient Resource Discovery**: Automatically falls back to the executable's base directory for `resources/`, `SYM.ROM`, and MMC game folders.
+- **Experimental Backends**: Includes initial Metal graphics backend scaffolding (`src/emu/drivers/*/graphics/backend/metal/`) and PS5 CMake toolchain scaffolding ([cmake/ps5.toolchain.cmake](cmake/ps5.toolchain.cmake)).
 
-- Compatibility for the games and software that can (and can't) run on the emulator can be verified [**here**](https://github.com/EKA2L1/Compatibility-List)
+## Building (macOS SDL2 Frontend)
 
-### Links
+Make sure submodules are initialized and dependencies (such as CMake, Ninja, SDL2) are installed:
 
-For more information, discussion and support, please visit these links:
+```bash
+git submodule update --init --recursive
+cmake -B build-sdl -G Ninja \
+  -DEKA2L1_SDL_FRONTEND=ON \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build build-sdl --target eka2l1_sdl
+```
 
-- [**Homepage**](https://eka2l1.github.io/)
-- [**Emulator Wiki**](https://eka2l1.miraheze.org/wiki/Main_Page)
-- [**Discord server**](https://discord.gg/5Bm5SJ9)
+To disable Apple M1 `-mcpu=apple-m1` tuning on `arm64` macOS, pass `-DEKA2L1_APPLE_M1_OPT=OFF`.
 
-### Screenshots
+## Usage
 
-Calculator (5530)                                               |  High Seize                                                   |          Dirk Dagger
-:--------------------------------------------------------------:|:-------------------------------------------------------------:|:-----------------------------------------------:
-![calculator](screenshots/0.0.8/screenshot_008_calculator.jpg)  | ![highseize](screenshots/0.0.8/screenshot_008_highseize.jpg)  | ![dirkdagger1](screenshots/0.0.8/screenshot_008_dirkdagger1.jpg)
+```bash
+./build-sdl/bin/eka2l1_sdl [options]
+```
 
-The Big Roll in Paradise                                 | Mega Monster       
-:-------------------------------------------------------:|:-----------------------------------------------------------------:
-![BigRoll](screenshots/0.0.8/screenshot_008_bigroll.jpg) | ![MegaMonster](screenshots/0.0.8/screenshot_008_megamonster.jpg)
+| Option | Description |
+| :--- | :--- |
+| `--data-dir <dir>` | Emulator storage directory |
+| `--rom <SYM.ROM>` | Auto-install Symbian/N-Gage ROM if no device is installed |
+| `--mmc <folder>` | Mount N-Gage MMC game card folder as drive `E:` |
+| `--app <name\|hex_uid>` | Auto-launch app after boot |
+| `--cpu <backend>` | CPU backend (`dynarmic` or `dyncom`) |
+| `--fullscreen` | Start in fullscreen mode |
+| `--test-seconds <sec>` | Auto-exit after `N` seconds (smoke test) |
+| `-h`, `--help` | Show CLI help |
 
-### Donations
+## Credits & License
 
-From 2022, developing the emulator has shifted to become a part-time hobby and sometimes not actively maintained in months, since the compatibility for most popular games and Symbian operating systems have been satisfied.
-
-Still, if you feel like our work has benefited you much and you want to support or give us some cheers, feel free to donate to two developers that maintain the PC/Android version by visiting the **Sponsor this project** section of the Github page.
-
-Visit this [link](https://eka2l1.github.io/quickstart/donation/) for more information.
-
-  -------------
- *GIFs are provided by [**Stranno**](https://www.youtube.com/user/9esferas1)!*
- 
- *Logo is designed and drawn by dmolina007 and Frenesi!*
+- Built on [**EKA2L1**](https://github.com/EKA2L1/EKA2L1) by the EKA2L1 Team.
+- Licensed under the **GNU General Public License v2.0 or later** ([LICENSE](LICENSE)).
