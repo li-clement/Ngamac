@@ -239,7 +239,7 @@ namespace eka2l1::sdl_frontend {
 
         if (apps.empty()) {
             draw_text(32, 140, "NO SYMBIAN / NGAGE APPS FOUND.", 0xFBBF24FF, 1);
-            draw_text(32, 160, "PLACE SYM.ROM IN ROM/ AND GAME CARDS IN GAMES/", 0x94A3B8FF, 1);
+            draw_text(32, 160, "PRESS F3 (ROM) / F4 (SYS/SIS) / F5 (MMC) OR USE FILE MENU", 0x94A3B8FF, 1);
         } else {
             for (int row = 0; row < max_visible && (start + row) < total; ++row) {
                 const int idx = start + row;
@@ -266,12 +266,12 @@ namespace eka2l1::sdl_frontend {
         if (!status_message.empty()) {
             draw_text(26, 312, status_message, 0x38BDF8FF, 1, 92);
         } else {
-            draw_text(26, 312, app_running ? "GAME RUNNING - PRESS R3 / F1 TO RESUME" : "SELECT A GAME AND PRESS CROSS / ENTER", 0x94A3B8FF, 1, 92);
+            draw_text(26, 312, app_running ? "GAME RUNNING - PRESS R3 / F1 TO RESUME" : "SELECT A GAME AND PRESS ENTER (F3:ROM F4:SYS/SIS F5:MMC)", 0x94A3B8FF, 1, 92);
         }
 
-        std::string controls = "DPAD:MOVE | X/ENTER:LAUNCH | Y/F2:SYS=";
+        std::string controls = "F3:ROM | F4:SYS/SIS | F5:MMC | F2:SYS=";
         controls += (show_system_apps ? "ON" : "OFF");
-        controls += " | R3/F1:GAME | TAB/L2:NUMPAD";
+        controls += " | F1:GAME | TAB:NUMPAD";
         draw_text(26, 330, controls, 0xE2E8F0FF, 1, 94);
     }
 

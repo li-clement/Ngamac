@@ -212,6 +212,7 @@ namespace eka2l1::sdl_frontend {
             LOG_CRITICAL(FRONTEND_CMDLINE, "SDL_Init failed: {}", SDL_GetError());
             return false;
         }
+        sdl_initialized_ = true;
 
         // 若当前工作目录下不存在 resources/，则回退到可执行文件所在目录（如从仓库根目录或 Finder 启动）
         if (!common::exists(eka2l1::host_path{ "resources/sprite_norm.vert" })) {
@@ -324,11 +325,16 @@ namespace eka2l1::sdl_frontend {
             fb_height_.store(dh);
         }
 
+        install_macos_file_menu([this](menu_action act) {
+            pending_menu_action_.store(act);
+        });
+
         open_first_controller();
         return true;
     }
 
     void app::shutdown_sdl() {
+        uninstall_macos_file_menu();
         if (controller_) {
             SDL_GameControllerClose(controller_);
             controller_ = nullptr;
@@ -347,7 +353,10 @@ namespace eka2l1::sdl_frontend {
             SDL_DestroyWindow(window_);
             window_ = nullptr;
         }
-        SDL_Quit();
+        if (sdl_initialized_) {
+            sdl_initialized_ = false;
+            SDL_Quit();
+        }
     }
 
     void app::open_first_controller() {
@@ -366,6 +375,49 @@ namespace eka2l1::sdl_frontend {
         }
     }
 
+    bool app::install_rom_from_file(const std::string &rom_path, const std::string &rpkg_path) {
+        if (!symsys_ || rom_path.empty()) {
+            return false;
+        }
+        device_manager *dvcmngr = symsys_->get_device_manager();
+        if (!dvcmngr) {
+            return false;
+        }
+
+        const std::size_t before_total = dvcmngr->total();
+        LOG_INFO(FRONTEND_CMDLINE, "Installing ROM from: {} (rpkg={})", rom_path, rpkg_path.empty() ? "none" : rpkg_path);
+        const host_path rom_resident_path(eka2l1::add_path(conf_.storage, "roms/"));
+        const host_path root_z_path(eka2l1::add_path(conf_.storage, "drives/z/"));
+        common::create_directories(rom_resident_path);
+        common::create_directories(root_z_path);
+
+        const device_installation_error err = loader::install_rom_with_optional_rpkg(
+            dvcmngr,
+            host_path{ rom_path },
+            rpkg_path.empty() ? host_path{} : host_path{ rpkg_path },
+            rom_resident_path,
+            root_z_path,
+            false,
+            nullptr,
+            nullptr);
+
+        if (err != device_installation_none && err != device_installation_already_exist) {
+            LOG_ERROR(FRONTEND_CMDLINE, "Failed to install ROM {} (error={})", rom_path, static_cast<int>(err));
+            std::lock_guard<std::mutex> guard(ui_mutex_);
+            status_message_ = "ROM INSTALL FAILED (ERR " + std::to_string(static_cast<int>(err)) + ")";
+            update_overlay_locked();
+            return false;
+        }
+
+        opts_.rom_path = rom_path;
+        dvcmngr->save_devices();
+        if (dvcmngr->total() > before_total && dvcmngr->total() > 0) {
+            conf_.device = static_cast<int>(dvcmngr->total() - 1);
+        }
+        LOG_INFO(FRONTEND_CMDLINE, "Device ROM ready ({} devices total)", dvcmngr->total());
+        return dvcmngr->total() > 0;
+    }
+
     bool app::install_rom_if_needed() {
         device_manager *dvcmngr = symsys_->get_device_manager();
         if (!dvcmngr) {
@@ -376,35 +428,156 @@ namespace eka2l1::sdl_frontend {
         }
         if (opts_.rom_path.empty()) {
             LOG_WARN(FRONTEND_CMDLINE, "No Symbian/N-Gage device installed and no SYM.ROM found.");
-            status_message_ = "NO SYM.ROM FOUND - PASS --ROM <PATH>";
+            status_message_ = "NO ROM FOUND - USE FILE MENU OR PRESS F3";
             return false;
         }
+        return install_rom_from_file(opts_.rom_path);
+    }
 
-        LOG_INFO(FRONTEND_CMDLINE, "Installing ROM automatically from: {}", opts_.rom_path);
-        const host_path rom_resident_path(eka2l1::add_path(conf_.storage, "roms/"));
-        const host_path root_z_path(eka2l1::add_path(conf_.storage, "drives/z/"));
-        common::create_directories(rom_resident_path);
-        common::create_directories(root_z_path);
-
-        const device_installation_error err = loader::install_rom_with_optional_rpkg(
-            dvcmngr,
-            host_path{ opts_.rom_path },
-            host_path{},
-            rom_resident_path,
-            root_z_path,
-            false,
-            nullptr,
-            nullptr);
-
-        if (err != device_installation_none) {
-            LOG_ERROR(FRONTEND_CMDLINE, "Failed to install ROM {} (error={})", opts_.rom_path, static_cast<int>(err));
-            status_message_ = "ROM INSTALL FAILED";
-            return false;
+    void app::boot_device_if_ready() {
+        if (!symsys_ || device_booted_) {
+            return;
+        }
+        device_manager *dvcmngr = symsys_->get_device_manager();
+        if (!dvcmngr || dvcmngr->total() == 0) {
+            return;
         }
 
-        dvcmngr->save_devices();
-        LOG_INFO(FRONTEND_CMDLINE, "Successfully installed device from ROM ({} devices total)", dvcmngr->total());
-        return dvcmngr->total() > 0;
+        symsys_->startup();
+        if (!symsys_->set_device(conf_.device)) {
+            conf_.device = 0;
+            symsys_->rescan_devices(drive_z);
+            symsys_->set_device(0);
+        }
+
+        if (device *dvc = dvcmngr->get_current()) {
+            device_label_ = dvc->model + " (" + dvc->firmware_code + ")";
+            LOG_INFO(FRONTEND_CMDLINE, "Active device: {}", device_label_);
+        }
+
+        symsys_->mount_device_drives();
+        symsys_->mount(drive_z, drive_media::rom,
+            eka2l1::add_path(conf_.storage, "/drives/z/"), io_attrib_internal | io_attrib_write_protected);
+
+        mount_mmc_if_available();
+        symsys_->initialize_user_parties();
+
+        if (manager::packages *pkgmngr = symsys_->get_packages()) {
+            pkgmngr->load_registries();
+            pkgmngr->migrate_legacy_registries();
+        }
+
+        on_system_reset(symsys_.get());
+        refresh_app_list();
+
+        os_thread_ = std::thread(&app::os_thread_main, this);
+        device_booted_ = true;
+    }
+
+    void app::handle_sys_or_sis_file(const std::string &file_path) {
+        if (file_path.empty() || !symsys_) {
+            return;
+        }
+        const std::string ext = to_lower_ascii(fs::path(file_path).extension().string());
+
+        if (ext == ".sis" || ext == ".sisx") {
+            if (!device_booted_) {
+                std::lock_guard<std::mutex> guard(ui_mutex_);
+                status_message_ = "SELECT ROM FIRST BEFORE INSTALLING SIS";
+                update_overlay_locked();
+                return;
+            }
+            manager::packages *pkgmngr = symsys_->get_packages();
+            if (!pkgmngr) {
+                return;
+            }
+            const auto res = pkgmngr->install_package(host_path{ file_path }, drive_c, nullptr, nullptr, true, false);
+            if (res == package::installation_result_success) {
+                if (alserv_) {
+                    alserv_->rescan_registries(symsys_->get_io_system());
+                }
+                {
+                    std::lock_guard<std::mutex> guard(ui_mutex_);
+                    status_message_ = "SIS INSTALLED: " + fs::path(file_path).filename().string();
+                }
+                refresh_app_list();
+            } else {
+                std::lock_guard<std::mutex> guard(ui_mutex_);
+                status_message_ = "SIS INSTALL FAILED";
+                update_overlay_locked();
+            }
+            return;
+        }
+
+        if (ext == ".rpkg") {
+            std::string rom_to_use = opts_.rom_path;
+            if (rom_to_use.empty()) {
+                rom_to_use = show_open_rom_dialog();
+            }
+            if (rom_to_use.empty()) {
+                std::lock_guard<std::mutex> guard(ui_mutex_);
+                status_message_ = "RPKG REQUIRES A ROM FILE";
+                update_overlay_locked();
+                return;
+            }
+            if (install_rom_from_file(rom_to_use, file_path)) {
+                if (!device_booted_) {
+                    boot_device_if_ready();
+                }
+                std::lock_guard<std::mutex> guard(ui_mutex_);
+                status_message_ = "RPKG + ROM INSTALLED";
+                update_overlay_locked();
+            }
+            return;
+        }
+
+        // .rom / .sys 等系统固件 ROM 文件直接作为 ROM 安装
+        if (install_rom_from_file(file_path)) {
+            if (!device_booted_) {
+                boot_device_if_ready();
+            }
+            std::lock_guard<std::mutex> guard(ui_mutex_);
+            status_message_ = "ROM LOADED: " + fs::path(file_path).filename().string();
+            update_overlay_locked();
+        }
+    }
+
+    void app::handle_pending_menu_action() {
+        const menu_action act = pending_menu_action_.exchange(menu_action::none);
+        if (act == menu_action::none) {
+            return;
+        }
+
+        if (act == menu_action::open_rom) {
+            const std::string chosen = show_open_rom_dialog();
+            if (!chosen.empty() && install_rom_from_file(chosen)) {
+                if (!device_booted_) {
+                    boot_device_if_ready();
+                }
+                std::lock_guard<std::mutex> guard(ui_mutex_);
+                status_message_ = "ROM LOADED: " + fs::path(chosen).filename().string();
+                update_overlay_locked();
+            }
+        } else if (act == menu_action::open_sys_or_sis) {
+            const std::string chosen = show_open_sys_or_sis_dialog();
+            if (!chosen.empty()) {
+                handle_sys_or_sis_file(chosen);
+            }
+        } else if (act == menu_action::open_mmc_folder) {
+            const std::string chosen = show_open_mmc_folder_dialog();
+            if (!chosen.empty()) {
+                opts_.mmc_path = chosen;
+                mount_mmc_if_available();
+                if (alserv_) {
+                    alserv_->rescan_registries(symsys_->get_io_system());
+                }
+                {
+                    std::lock_guard<std::mutex> guard(ui_mutex_);
+                    status_message_ = "MOUNTED E: " + mmc_label_;
+                }
+                refresh_app_list();
+            }
+        }
     }
 
     void app::mount_mmc_if_available() {
@@ -857,36 +1030,7 @@ namespace eka2l1::sdl_frontend {
         });
 
         if (has_device) {
-            symsys_->startup();
-            if (!symsys_->set_device(conf_.device)) {
-                conf_.device = 0;
-                symsys_->rescan_devices(drive_z);
-                symsys_->set_device(0);
-            }
-
-            device_manager *dvcmngr = symsys_->get_device_manager();
-            if (device *dvc = dvcmngr ? dvcmngr->get_current() : nullptr) {
-                device_label_ = dvc->model + " (" + dvc->firmware_code + ")";
-                LOG_INFO(FRONTEND_CMDLINE, "Active device: {}", device_label_);
-            }
-
-            symsys_->mount_device_drives();
-            symsys_->mount(drive_z, drive_media::rom,
-                eka2l1::add_path(conf_.storage, "/drives/z/"), io_attrib_internal | io_attrib_write_protected);
-
-            mount_mmc_if_available();
-            symsys_->initialize_user_parties();
-
-            if (manager::packages *pkgmngr = symsys_->get_packages()) {
-                pkgmngr->load_registries();
-                pkgmngr->migrate_legacy_registries();
-            }
-
-            on_system_reset(symsys_.get());
-            refresh_app_list();
-
-            os_thread_ = std::thread(&app::os_thread_main, this);
-
+            boot_device_if_ready();
             if (!opts_.auto_launch_app.empty()) {
                 launch_app_by_query(opts_.auto_launch_app);
             }
@@ -1023,6 +1167,18 @@ namespace eka2l1::sdl_frontend {
             if (ev.keysym.sym == SDLK_F2) {
                 show_system_apps_ = !show_system_apps_;
                 refresh_app_list();
+                return;
+            }
+            if (ev.keysym.sym == SDLK_F3) {
+                pending_menu_action_.store(menu_action::open_rom);
+                return;
+            }
+            if (ev.keysym.sym == SDLK_F4) {
+                pending_menu_action_.store(menu_action::open_sys_or_sis);
+                return;
+            }
+            if (ev.keysym.sym == SDLK_F5) {
+                pending_menu_action_.store(menu_action::open_mmc_folder);
                 return;
             }
         }
@@ -1275,6 +1431,7 @@ namespace eka2l1::sdl_frontend {
         const auto start_time = std::chrono::steady_clock::now();
         while (!quit_.load()) {
             poll_events();
+            handle_pending_menu_action();
             draw_menu_frame_if_idle();
 
             if (opts_.test_seconds > 0) {

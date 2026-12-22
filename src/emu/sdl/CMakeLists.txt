@@ -2,6 +2,7 @@
 
 set(EKA2L1_SDL_SOURCES
     src/input_dialog_sdl.cpp
+    src/macos_menu.h
     src/overlay_ui.h
     src/overlay_ui.cpp
     src/sdl_frontend.h
@@ -9,7 +10,15 @@ set(EKA2L1_SDL_SOURCES
     src/main.cpp
 )
 
+if (APPLE AND NOT EKA2L1_IOS)
+    list(APPEND EKA2L1_SDL_SOURCES src/macos_menu.mm)
+endif()
+
 add_executable(eka2l1_sdl ${EKA2L1_SDL_SOURCES})
+
+if (APPLE AND NOT EKA2L1_IOS)
+    target_link_libraries(eka2l1_sdl PRIVATE "-framework AppKit" "-framework UniformTypeIdentifiers")
+endif()
 
 if (EKA2L1_PS5)
     set_target_properties(eka2l1_sdl PROPERTIES

@@ -195,9 +195,24 @@ fragment float4 brush_fragment(constant SpriteUniforms &u [[buffer(1)]]) {
             [(id<CAMetalDrawable>)current_drawable_ release];
             current_drawable_ = nullptr;
         }
+        // 若存在已创建但未提交的 command buffer，需提交并等待完成，确保 completedHandler 归还信号量
         if (current_command_buffer_) {
-            [(id<MTLCommandBuffer>)current_command_buffer_ release];
+            id<MTLCommandBuffer> cmd_buf = (id<MTLCommandBuffer>)current_command_buffer_;
+            [cmd_buf commit];
+            [cmd_buf waitUntilCompleted];
+            [cmd_buf release];
             current_command_buffer_ = nullptr;
+        }
+
+        // 等待所有在飞帧完成并将信号量计数恢复到初始值，避免 libdispatch 销毁信号量时崩溃
+        if (frame_semaphore_) {
+            dispatch_semaphore_t sem = (dispatch_semaphore_t)frame_semaphore_;
+            for (NSUInteger i = 0; i < METAL_MAX_IN_FLIGHT_FRAMES; ++i) {
+                dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+            }
+            for (NSUInteger i = 0; i < METAL_MAX_IN_FLIGHT_FRAMES; ++i) {
+                dispatch_semaphore_signal(sem);
+            }
         }
 
         bmp_textures.clear();
@@ -663,9 +678,13 @@ fragment float4 brush_fragment(constant SpriteUniforms &u [[buffer(1)]]) {
         }
 
         dispatch_semaphore_t sem = (dispatch_semaphore_t)frame_semaphore_;
+        if (sem) {
+            dispatch_retain(sem);
+        }
         [cmd_buf addCompletedHandler:^(id<MTLCommandBuffer> /*cb*/) {
             if (sem) {
                 dispatch_semaphore_signal(sem);
+                dispatch_release(sem);
             }
         }];
 

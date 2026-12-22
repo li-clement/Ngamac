@@ -29,6 +29,7 @@
   - 支持在 `eka2l1_sdl` 中通过 `--backend <metal|opengl>` 手动切换后端进行对照排查；Qt 前端在 Metal 初始化失败时自动回退 OpenGL。
 - **无 Qt 的独立 SDL2 前端（`eka2l1_sdl`）**：
   - 集成窗口管理、键盘与手柄映射、内置应用启动器菜单以及虚拟数字键盘（Numpad Overlay），无需安装 Qt。
+  - 提供 macOS 原生顶部「文件」菜单栏及快捷键，支持运行时直接选择并导入 `SYM.ROM` / `SYS.ROM`、`RPKG` / `SIS` / `SISX` 安装包与 MMC 游戏卡目录。
 - **macOS 与 Apple Silicon 优化**：
   - 原生 `arm64` macOS 构建默认开启 `-mcpu=apple-m1` 优化（`EKA2L1_APPLE_M1_OPT=ON`）。
   - 构建完成后自动使用 [entitlements.plist](src/emu/sdl/entitlements.plist) 进行 JIT 权限签名（`codesign`）。
@@ -80,6 +81,9 @@ cmake --build build-sdl --target eka2l1_sdl
 | `F1` | 打开/关闭启动器菜单叠加层 |
 | `Tab` | 打开/关闭虚拟数字键盘叠加层 |
 | `F2` | 在菜单中切换显示系统应用 |
+| `⌘O` / `F3` | 选择 ROM 文件（`SYM.ROM` / `SYS.ROM`） |
+| `⌘I` / `F4` | 选择 `SYS` / `RPKG` / `SIS` / `SISX` 文件 |
+| `⇧⌘O` / `F5` | 选择 MMC 游戏卡目录（挂载为 `E:` 盘） |
 | `方向键` / `Enter` / `Space` | 十字方向键与确认键 |
 | `Q` / `E` | 左软键 / 右软键 |
 | `Z` / `X` | N-Gage 动作键 A（`5`）/ 动作键 B（`7`） |

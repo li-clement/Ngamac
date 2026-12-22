@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "macos_menu.h"
 #include "overlay_ui.h"
 
 #include <common/sync.h>
@@ -66,6 +67,8 @@ namespace eka2l1::sdl_frontend {
         SDL_GLContext gl_context_ = nullptr;
         SDL_MetalView metal_view_ = nullptr;
         bool use_metal_ = false;
+        bool sdl_initialized_ = false;
+        bool device_booted_ = false;
         SDL_GameController *controller_ = nullptr;
 
         config::state conf_;
@@ -86,6 +89,7 @@ namespace eka2l1::sdl_frontend {
 
         std::atomic<bool> quit_{ false };
         std::atomic<bool> app_running_{ false };
+        std::atomic<menu_action> pending_menu_action_{ menu_action::none };
         std::atomic<int> fb_width_{ 1280 };
         std::atomic<int> fb_height_{ 720 };
         std::atomic<std::uint64_t> rendered_frames_{ 0 };
@@ -115,6 +119,10 @@ namespace eka2l1::sdl_frontend {
 
         void auto_discover_paths();
         bool install_rom_if_needed();
+        bool install_rom_from_file(const std::string &rom_path, const std::string &rpkg_path = {});
+        void handle_sys_or_sis_file(const std::string &file_path);
+        void boot_device_if_ready();
+        void handle_pending_menu_action();
         void mount_mmc_if_available();
         void refresh_app_list();
         void launch_selected_app();
