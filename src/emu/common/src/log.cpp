@@ -350,7 +350,12 @@ namespace eka2l1 {
             color_dist_sink = std::make_shared<spdlog::sinks::dist_sink_mt>();
 
             sinks.push_back(color_dist_sink);
-            sinks.push_back(make_capped_file_sink(log_file_name, LOG_FILE_MAX_LINES));
+            try {
+                sinks.push_back(make_capped_file_sink(log_file_name, LOG_FILE_MAX_LINES));
+            } catch (const std::exception &ex) {
+                std::cerr << "Warning: failed to open log file " << log_file_name.utf8()
+                          << ": " << ex.what() << std::endl;
+            }
 
 #ifdef _MSC_VER
             sinks.push_back(std::make_shared<spdlog::sinks::msvc_sink_st>());

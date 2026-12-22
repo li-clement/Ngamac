@@ -90,7 +90,7 @@ namespace eka2l1::sdl_frontend {
         std::error_code ec;
         const fs::path cwd = fs::current_path(ec);
 
-        // 获取可执行文件所在目录，兼容从 Finder 或任意工作目录启动
+        // 获取可执行文件/资源根目录，兼容从 Finder (.app) 或任意工作目录启动
         fs::path exe_dir;
         if (char *base_path = SDL_GetBasePath()) {
             exe_dir = fs::path(base_path).lexically_normal();
@@ -98,6 +98,13 @@ namespace eka2l1::sdl_frontend {
                 exe_dir = exe_dir.parent_path();
             }
             SDL_free(base_path);
+        }
+
+        // 如果从 macOS .app 包内启动（.../Ngamac.app/Contents/Resources），定位到 .app 所在父目录
+        fs::path bundle_parent_dir;
+        const bool in_macos_app_bundle = (exe_dir.filename() == "Resources" && exe_dir.parent_path().filename() == "Contents");
+        if (in_macos_app_bundle) {
+            bundle_parent_dir = exe_dir.parent_path().parent_path().parent_path();
         }
 
         if (opts_.data_dir.empty()) {
@@ -108,10 +115,15 @@ namespace eka2l1::sdl_frontend {
                 opts_.data_dir = "/data/ngage";
             }
 #else
-            std::vector<fs::path> data_candidates = {
-                cwd / "ngage_data",
-            };
-            if (!exe_dir.empty()) {
+            std::vector<fs::path> data_candidates;
+            if (cwd != "/") {
+                data_candidates.push_back(cwd / "ngage_data");
+            }
+            if (!bundle_parent_dir.empty()) {
+                data_candidates.push_back(bundle_parent_dir / "ngage_data");
+                data_candidates.push_back(bundle_parent_dir.parent_path() / "ngage_data");
+                data_candidates.push_back(bundle_parent_dir.parent_path().parent_path() / "ngage_data");
+            } else if (!exe_dir.empty()) {
                 data_candidates.push_back(exe_dir / "ngage_data");
                 data_candidates.push_back(exe_dir.parent_path() / "ngage_data");
                 data_candidates.push_back(exe_dir.parent_path().parent_path() / "ngage_data");
@@ -125,15 +137,28 @@ namespace eka2l1::sdl_frontend {
             if (opts_.data_dir.empty()) {
                 const char *home_env = SDL_getenv("HOME");
                 const bool launched_from_root_or_home = (cwd == "/") || (home_env && cwd == fs::path(home_env));
-                const fs::path base_for_data = (!exe_dir.empty() && launched_from_root_or_home) ? exe_dir : cwd;
-                opts_.data_dir = (base_for_data / "ngage_data").string();
+                if (in_macos_app_bundle || launched_from_root_or_home) {
+                    if (char *pref_path = SDL_GetPrefPath("EKA2L1", "Ngamac")) {
+                        opts_.data_dir = (fs::path(pref_path) / "ngage_data").lexically_normal().string();
+                        SDL_free(pref_path);
+                    }
+                }
+                if (opts_.data_dir.empty()) {
+                    const fs::path base_for_data = (!exe_dir.empty() && launched_from_root_or_home) ? exe_dir : cwd;
+                    opts_.data_dir = (base_for_data / "ngage_data").string();
+                }
             }
 #endif
         }
 
         fs::create_directories(opts_.data_dir, ec);
 
-        // 候选目录：同时覆盖数据目录、当前工作目录及可执行文件所在目录及其上级（如仓库根目录下的 RH-029 v.04.10 N-GAGE QD）
+        // 若当前工作目录不可写（如 Finder 双击 .app 时 cwd 为 /），切换到可写的 data_dir，避免日志与 config.yml 写入失败
+        if (cwd == "/" || in_macos_app_bundle) {
+            fs::current_path(opts_.data_dir, ec);
+        }
+
+        // 候选目录：同时覆盖数据目录、当前工作目录及可执行文件/.app 所在目录及其上级（如仓库根目录下的 RH-029 v.04.10 N-GAGE QD）
         std::vector<fs::path> search_roots = {
             fs::path(opts_.data_dir),
             fs::path(opts_.data_dir) / "rom",
@@ -142,6 +167,11 @@ namespace eka2l1::sdl_frontend {
             cwd.parent_path() / "RH-029 v.04.10 N-GAGE QD",
             cwd.parent_path().parent_path() / "RH-029 v.04.10 N-GAGE QD",
         };
+        if (!bundle_parent_dir.empty()) {
+            search_roots.push_back(bundle_parent_dir / "RH-029 v.04.10 N-GAGE QD");
+            search_roots.push_back(bundle_parent_dir.parent_path() / "RH-029 v.04.10 N-GAGE QD");
+            search_roots.push_back(bundle_parent_dir.parent_path().parent_path() / "RH-029 v.04.10 N-GAGE QD");
+        }
         if (!exe_dir.empty()) {
             search_roots.push_back(exe_dir / "RH-029 v.04.10 N-GAGE QD");
             search_roots.push_back(exe_dir.parent_path() / "RH-029 v.04.10 N-GAGE QD");
@@ -772,8 +802,8 @@ namespace eka2l1::sdl_frontend {
     }
 
     bool app::init_emulator() {
-        log::setup_log(nullptr);
         auto_discover_paths();
+        log::setup_log(nullptr);
 
         conf_.storage = host_path{ opts_.data_dir };
         conf_.deserialize();
