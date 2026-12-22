@@ -170,9 +170,15 @@ namespace eka2l1::desktop {
         state.window->init("Emulator display", eka2l1::vec2(800, 600), drivers::emu_window_flag_maximum_size);
         state.window->set_userdata(&state);
 
-        // We got window and context ready (OpenGL, let makes stuff now)
-        // TODO: Configurable
+        // We got window and context ready
+#ifdef EKA2L1_HAS_METAL
+        state.graphics_driver = drivers::create_graphics_driver(drivers::graphic_api::metal, state.window->get_window_system_info());
+        if (!state.graphics_driver) {
+            state.graphics_driver = drivers::create_graphics_driver(drivers::graphic_api::opengl, state.window->get_window_system_info());
+        }
+#else
         state.graphics_driver = drivers::create_graphics_driver(drivers::graphic_api::opengl, state.window->get_window_system_info());
+#endif
         state.graphics_driver->update_surface_size(state.window->window_fb_size());
 
         // Now we start set the hook

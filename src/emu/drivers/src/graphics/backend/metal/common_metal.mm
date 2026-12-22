@@ -247,6 +247,7 @@ namespace eka2l1::drivers {
 
         case data_format::byte:
             switch (comp_count) {
+            case 1: return normalized ? MTLVertexFormatUCharNormalized : MTLVertexFormatUChar;
             case 2: return normalized ? MTLVertexFormatUChar2Normalized : MTLVertexFormatUChar2;
             case 3: return normalized ? MTLVertexFormatUChar3Normalized : MTLVertexFormatUChar3;
             case 4: return normalized ? MTLVertexFormatUChar4Normalized : MTLVertexFormatUChar4;
@@ -256,6 +257,7 @@ namespace eka2l1::drivers {
 
         case data_format::sbyte:
             switch (comp_count) {
+            case 1: return normalized ? MTLVertexFormatCharNormalized : MTLVertexFormatChar;
             case 2: return normalized ? MTLVertexFormatChar2Normalized : MTLVertexFormatChar2;
             case 3: return normalized ? MTLVertexFormatChar3Normalized : MTLVertexFormatChar3;
             case 4: return normalized ? MTLVertexFormatChar4Normalized : MTLVertexFormatChar4;
@@ -265,6 +267,7 @@ namespace eka2l1::drivers {
 
         case data_format::word:
             switch (comp_count) {
+            case 1: return normalized ? MTLVertexFormatUShortNormalized : MTLVertexFormatUShort;
             case 2: return normalized ? MTLVertexFormatUShort2Normalized : MTLVertexFormatUShort2;
             case 3: return normalized ? MTLVertexFormatUShort3Normalized : MTLVertexFormatUShort3;
             case 4: return normalized ? MTLVertexFormatUShort4Normalized : MTLVertexFormatUShort4;
@@ -274,9 +277,31 @@ namespace eka2l1::drivers {
 
         case data_format::sword:
             switch (comp_count) {
+            case 1: return normalized ? MTLVertexFormatShortNormalized : MTLVertexFormatShort;
             case 2: return normalized ? MTLVertexFormatShort2Normalized : MTLVertexFormatShort2;
             case 3: return normalized ? MTLVertexFormatShort3Normalized : MTLVertexFormatShort3;
             case 4: return normalized ? MTLVertexFormatShort4Normalized : MTLVertexFormatShort4;
+            default: break;
+            }
+            break;
+
+        case data_format::uint:
+            switch (comp_count) {
+            case 1: return MTLVertexFormatUInt;
+            case 2: return MTLVertexFormatUInt2;
+            case 3: return MTLVertexFormatUInt3;
+            case 4: return MTLVertexFormatUInt4;
+            default: break;
+            }
+            break;
+
+        case data_format::sint:
+        case data_format::fixed:
+            switch (comp_count) {
+            case 1: return MTLVertexFormatInt;
+            case 2: return MTLVertexFormatInt2;
+            case 3: return MTLVertexFormatInt3;
+            case 4: return MTLVertexFormatInt4;
             default: break;
             }
             break;

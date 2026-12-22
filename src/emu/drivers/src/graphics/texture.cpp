@@ -18,6 +18,9 @@
  */
 
 #include <drivers/graphics/backend/ogl/texture_ogl.h>
+#ifdef EKA2L1_HAS_METAL
+#include <drivers/graphics/backend/metal/texture_metal.h>
+#endif
 #include <drivers/graphics/graphics.h>
 #include <drivers/graphics/texture.h>
 
@@ -28,6 +31,12 @@ namespace eka2l1::drivers {
             return std::make_unique<ogl_texture>();
             break;
         }
+
+#ifdef EKA2L1_HAS_METAL
+        case graphic_api::metal: {
+            return std::make_unique<metal_texture>();
+        }
+#endif
 
         default:
             break;
@@ -42,6 +51,12 @@ namespace eka2l1::drivers {
             return std::make_unique<ogl_renderbuffer>();
             break;
         }
+
+#ifdef EKA2L1_HAS_METAL
+        case graphic_api::metal: {
+            return std::make_unique<metal_renderbuffer>();
+        }
+#endif
 
         default:
             break;

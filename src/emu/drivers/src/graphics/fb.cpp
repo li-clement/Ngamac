@@ -18,6 +18,9 @@
  */
 
 #include <drivers/graphics/backend/ogl/fb_ogl.h>
+#ifdef EKA2L1_HAS_METAL
+#include <drivers/graphics/backend/metal/fb_metal.h>
+#endif
 #include <drivers/graphics/fb.h>
 #include <drivers/graphics/graphics.h>
 
@@ -42,6 +45,12 @@ namespace eka2l1::drivers {
             return std::make_unique<ogl_framebuffer>(color_buffer_list, face_indicies, depth_buffer, stencil_buffer, depth_face_index, stencil_face_index);
             break;
         }
+
+#ifdef EKA2L1_HAS_METAL
+        case graphic_api::metal: {
+            return std::make_unique<metal_framebuffer>(color_buffer_list, face_indicies, depth_buffer, stencil_buffer, depth_face_index, stencil_face_index);
+        }
+#endif
 
         default:
             break;

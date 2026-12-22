@@ -38,6 +38,7 @@ namespace eka2l1::drivers {
         addressing_option addr_t_{ addressing_option::clamp_to_edge };
         addressing_option addr_r_{ addressing_option::clamp_to_edge };
         std::uint32_t max_mip_level_{ 1000 };
+        float max_anisotropy_{ 1.0f };
         bool sampler_dirty_{ true };
 
         void release_textures();
@@ -86,6 +87,11 @@ namespace eka2l1::drivers {
 
         void *native_texture() const {
             return mtl_swizzled_texture_ ? mtl_swizzled_texture_ : mtl_texture_;
+        }
+
+        void set_max_anisotropy(const float max_ani) {
+            max_anisotropy_ = max_ani;
+            sampler_dirty_ = true;
         }
 
         void *get_or_create_sampler(graphics_driver *driver);

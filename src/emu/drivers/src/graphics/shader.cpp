@@ -19,6 +19,9 @@
  */
 
 #include <drivers/graphics/backend/ogl/shader_ogl.h>
+#ifdef EKA2L1_HAS_METAL
+#include <drivers/graphics/backend/metal/shader_metal.h>
+#endif
 #include <drivers/graphics/graphics.h>
 #include <drivers/graphics/shader.h>
 
@@ -30,6 +33,12 @@ namespace eka2l1::drivers {
         case graphic_api::opengl: {
             return std::make_unique<ogl_shader_module>();
         }
+
+#ifdef EKA2L1_HAS_METAL
+        case graphic_api::metal: {
+            return std::make_unique<metal_shader_module>();
+        }
+#endif
 
         default:
             break;
@@ -43,6 +52,12 @@ namespace eka2l1::drivers {
         case graphic_api::opengl: {
             return std::make_unique<ogl_shader_program>();
         }
+
+#ifdef EKA2L1_HAS_METAL
+        case graphic_api::metal: {
+            return std::make_unique<metal_shader_program>();
+        }
+#endif
 
         default:
             break;

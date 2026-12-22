@@ -112,6 +112,7 @@ namespace eka2l1::dispatch {
             std::string source_shader;
             switch (driver_->get_current_api()) {
             case drivers::graphic_api::opengl:
+            case drivers::graphic_api::metal:
                 source_shader = generate_gl_vertex_shader(vertex_statuses, active_texs, driver_->is_stricted());
                 break;
 
@@ -157,6 +158,7 @@ namespace eka2l1::dispatch {
             std::string source_shader;
             switch (driver_->get_current_api()) {
             case drivers::graphic_api::opengl:
+            case drivers::graphic_api::metal:
                 source_shader = generate_gl_fragment_shader(cleansed_fragment_statuses, active_texs, tex_env_infos, driver_->is_stricted());
                 break;
 

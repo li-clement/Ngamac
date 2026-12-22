@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <drivers/graphics/input_desc.h>
 #include <vector>
 
@@ -26,6 +27,7 @@ namespace eka2l1::drivers {
     class input_descriptors_metal : public input_descriptors {
         std::vector<input_descriptor> descriptors_;
         void *mtl_vertex_desc_{ nullptr };
+        std::uint64_t layout_hash_{ 0 };
 
         void release_descriptor();
 
@@ -41,6 +43,10 @@ namespace eka2l1::drivers {
 
         const std::vector<input_descriptor> &descriptors() const {
             return descriptors_;
+        }
+
+        std::uint64_t layout_hash() const {
+            return layout_hash_;
         }
     };
 }

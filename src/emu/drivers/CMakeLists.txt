@@ -4,6 +4,24 @@ if (BUILD_WITH_VULKAN)
             src/graphics/backend/vulkan/graphics_vulkan.cpp)
 endif ()
 
+if (APPLE AND EKA2L1_ENABLE_METAL)
+    set(DRIVERS_METAL_SRC
+            include/drivers/graphics/backend/metal/buffer_metal.h
+            include/drivers/graphics/backend/metal/common_metal.h
+            include/drivers/graphics/backend/metal/fb_metal.h
+            include/drivers/graphics/backend/metal/graphics_metal.h
+            include/drivers/graphics/backend/metal/input_desc_metal.h
+            include/drivers/graphics/backend/metal/shader_metal.h
+            include/drivers/graphics/backend/metal/texture_metal.h
+            src/graphics/backend/metal/buffer_metal.mm
+            src/graphics/backend/metal/common_metal.mm
+            src/graphics/backend/metal/fb_metal.mm
+            src/graphics/backend/metal/graphics_metal.mm
+            src/graphics/backend/metal/input_desc_metal.mm
+            src/graphics/backend/metal/shader_metal.mm
+            src/graphics/backend/metal/texture_metal.mm)
+endif ()
+
 # Audio backends. iOS uses a native AURemoteIO / AVAudioSession driver instead
 # of cubeb — cubeb's macOS AudioUnit code path leaks
 # CoreAudio HAL types that the iOS SDK doesn't ship, so a direct
@@ -138,6 +156,7 @@ add_library(drivers
         ${DRIVERS_FFMPEG_SRC}
         ${DRIVERS_HWRM_IOS_SRC}
         ${DRIVERS_OGL_SRC}
+        ${DRIVERS_METAL_SRC}
         ${DRIVERS_VULKAN_SRC})
 if (ANDROID)
     target_sources(drivers PRIVATE
@@ -330,6 +349,57 @@ elseif (NOT EKA2L1_IOS)
 endif()
 
 target_include_directories(drivers PUBLIC include ${MINIBAE_PUBLIC_INCLUDE_DIRS} ${TSF_INCLUDE})
+
+if (APPLE AND EKA2L1_ENABLE_METAL)
+    target_compile_definitions(drivers PUBLIC EKA2L1_HAS_METAL=1)
+    target_link_libraries(drivers PRIVATE
+        "-framework Metal"
+        "-framework QuartzCore"
+        "-framework Foundation")
+    if (NOT EKA2L1_IOS)
+        target_link_libraries(drivers PRIVATE "-framework AppKit")
+    endif ()
+
+    find_path(EKA2L1_GLSLANG_INCLUDE_DIR
+        NAMES glslang/Public/ShaderLang.h
+        HINTS /opt/homebrew/include /usr/local/include)
+    find_library(EKA2L1_GLSLANG_LIB
+        NAMES glslang
+        HINTS /opt/homebrew/lib /usr/local/lib)
+    find_library(EKA2L1_GLSLANG_RES_LIB
+        NAMES glslang-default-resource-limits
+        HINTS /opt/homebrew/lib /usr/local/lib)
+    find_path(EKA2L1_SPIRV_CROSS_INCLUDE_DIR
+        NAMES spirv_cross/spirv_msl.hpp
+        HINTS /opt/homebrew/include /usr/local/include)
+    find_library(EKA2L1_SPIRV_CROSS_MSL_LIB
+        NAMES spirv-cross-msl
+        HINTS /opt/homebrew/lib /usr/local/lib)
+    find_library(EKA2L1_SPIRV_CROSS_GLSL_LIB
+        NAMES spirv-cross-glsl
+        HINTS /opt/homebrew/lib /usr/local/lib)
+    find_library(EKA2L1_SPIRV_CROSS_CORE_LIB
+        NAMES spirv-cross-core
+        HINTS /opt/homebrew/lib /usr/local/lib)
+
+    if (EKA2L1_GLSLANG_INCLUDE_DIR AND EKA2L1_GLSLANG_LIB AND EKA2L1_GLSLANG_RES_LIB
+        AND EKA2L1_SPIRV_CROSS_INCLUDE_DIR AND EKA2L1_SPIRV_CROSS_MSL_LIB
+        AND EKA2L1_SPIRV_CROSS_GLSL_LIB AND EKA2L1_SPIRV_CROSS_CORE_LIB)
+        message(STATUS "Metal backend: glslang + SPIRV-Cross found, enabling GLSL->MSL 3D shader translation")
+        target_compile_definitions(drivers PRIVATE EKA2L1_METAL_HAS_SPIRV_CROSS=1)
+        target_include_directories(drivers SYSTEM AFTER PRIVATE
+            ${EKA2L1_GLSLANG_INCLUDE_DIR}
+            ${EKA2L1_SPIRV_CROSS_INCLUDE_DIR})
+        target_link_libraries(drivers PRIVATE
+            ${EKA2L1_GLSLANG_LIB}
+            ${EKA2L1_GLSLANG_RES_LIB}
+            ${EKA2L1_SPIRV_CROSS_MSL_LIB}
+            ${EKA2L1_SPIRV_CROSS_GLSL_LIB}
+            ${EKA2L1_SPIRV_CROSS_CORE_LIB})
+    else ()
+        message(WARNING "Metal backend: glslang/SPIRV-Cross not found; 3D GLSL->MSL translation disabled")
+    endif ()
+endif ()
 
 if (BUILD_WITH_VULKAN)
     target_link_libraries(drivers PRIVATE Vulkan)

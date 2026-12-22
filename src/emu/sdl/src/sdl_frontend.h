@@ -39,6 +39,7 @@ namespace eka2l1::sdl_frontend {
         std::string mmc_path;
         std::string auto_launch_app;
         std::string cpu_backend;
+        std::string graphics_backend;
         bool fullscreen = false;
         int window_width = 1280;
         int window_height = 720;
@@ -63,6 +64,8 @@ namespace eka2l1::sdl_frontend {
 
         SDL_Window *window_ = nullptr;
         SDL_GLContext gl_context_ = nullptr;
+        SDL_MetalView metal_view_ = nullptr;
+        bool use_metal_ = false;
         SDL_GameController *controller_ = nullptr;
 
         config::state conf_;

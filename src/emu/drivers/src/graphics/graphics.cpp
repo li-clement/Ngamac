@@ -18,6 +18,9 @@
  */
 
 #include <drivers/graphics/backend/ogl/graphics_ogl.h>
+#ifdef EKA2L1_HAS_METAL
+#include <drivers/graphics/backend/metal/graphics_metal.h>
+#endif
 #include <drivers/graphics/graphics.h>
 
 #include <common/log.h>
@@ -29,6 +32,12 @@ namespace eka2l1::drivers {
         case graphic_api::opengl: {
             return std::make_unique<ogl_graphics_driver>(info);
         }
+
+#ifdef EKA2L1_HAS_METAL
+        case graphic_api::metal: {
+            return std::make_unique<metal_graphics_driver>(info);
+        }
+#endif
 
         default:
             break;

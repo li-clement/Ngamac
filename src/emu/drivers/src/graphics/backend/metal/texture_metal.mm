@@ -23,6 +23,8 @@
 
 #import <Metal/Metal.h>
 #include <algorithm>
+#include <cstring>
+#include <vector>
 
 namespace eka2l1::drivers {
     static std::size_t bytes_per_pixel_for_mtl_format(MTLPixelFormat fmt) {
@@ -32,11 +34,55 @@ namespace eka2l1::drivers {
             return 1;
         case MTLPixelFormatRG8Unorm:
         case MTLPixelFormatDepth16Unorm:
+#if TARGET_OS_IPHONE
+        case MTLPixelFormatABGR4Unorm:
+        case MTLPixelFormatBGR5A1Unorm:
+        case MTLPixelFormatB5G6R5Unorm:
+#endif
             return 2;
         case MTLPixelFormatDepth32Float:
             return 4;
         case MTLPixelFormatDepth32Float_Stencil8:
             return 8;
+        default:
+            return 4;
+        }
+    }
+
+    static std::size_t source_bytes_per_pixel(const texture_format fmt, const texture_data_type dtype) {
+        switch (dtype) {
+        case texture_data_type::ushort:
+        case texture_data_type::ushort_4_4_4_4:
+        case texture_data_type::ushort_5_6_5:
+        case texture_data_type::ushort_5_5_5_1:
+            return 2;
+        case texture_data_type::uint_24_8:
+            return 4;
+        default:
+            break;
+        }
+
+        switch (fmt) {
+        case texture_format::r:
+        case texture_format::r8:
+        case texture_format::stencil8:
+            return 1;
+        case texture_format::rg:
+        case texture_format::rg8:
+        case texture_format::rgba4:
+        case texture_format::rgb5_a1:
+        case texture_format::rgb565:
+        case texture_format::depth16:
+            return 2;
+        case texture_format::rgb:
+        case texture_format::bgr:
+            return 3;
+        case texture_format::rgba:
+        case texture_format::bgra:
+        case texture_format::depth_component:
+        case texture_format::depth_stencil:
+        case texture_format::depth24_stencil8:
+            return 4;
         default:
             return 4;
         }
@@ -123,31 +169,158 @@ namespace eka2l1::drivers {
     }
 
     void metal_texture::update_data(graphics_driver * /*driver*/, const int mip_lvl, const vec3 &offset, const vec3 &size,
-        const std::size_t byte_width, const texture_format /*data_format*/, const texture_data_type /*data_type*/,
-        const void *data, const std::size_t /*data_size*/, const std::uint32_t unpack_alignment) {
+        const std::size_t pixels_per_line, const texture_format data_format, const texture_data_type data_type,
+        const void *data, const std::size_t data_size, const std::uint32_t unpack_alignment) {
         if (!mtl_texture_ || !data || size.x <= 0 || size.y <= 0) {
             return;
         }
 
         id<MTLTexture> tex = (id<MTLTexture>)mtl_texture_;
-        const std::size_t bpp = bytes_per_pixel_for_mtl_format(tex.pixelFormat);
-        const std::size_t row_pixels = (byte_width != 0) ? byte_width : static_cast<std::size_t>(size.x);
+        const MTLPixelFormat dst_fmt = tex.pixelFormat;
+        const std::size_t dst_bpp = bytes_per_pixel_for_mtl_format(dst_fmt);
+        const std::size_t src_bpp = source_bytes_per_pixel(data_format, data_type);
+        const std::size_t row_pixels = (pixels_per_line != 0) ? pixels_per_line : static_cast<std::size_t>(size.x);
         const std::size_t align = (unpack_alignment > 0) ? static_cast<std::size_t>(unpack_alignment) : 1;
-        const std::size_t bytes_per_row = ((row_pixels * bpp) + align - 1) & ~(align - 1);
+        const std::size_t src_bytes_per_row = ((row_pixels * src_bpp) + align - 1) & ~(align - 1);
+
+        const int w = size.x;
+        const int h = size.y;
+
+        // Bounds check when caller supplied data_size
+        if (data_size > 0) {
+            const std::size_t required = (static_cast<std::size_t>(h - 1) * src_bytes_per_row)
+                + static_cast<std::size_t>(w) * src_bpp;
+            if (required > data_size) {
+                return;
+            }
+        }
+
+        const bool direct_copy =
+            (dst_fmt == MTLPixelFormatRGBA8Unorm && data_format == texture_format::rgba && data_type == texture_data_type::ubyte) ||
+            (dst_fmt == MTLPixelFormatBGRA8Unorm && data_format == texture_format::bgra && data_type == texture_data_type::ubyte) ||
+            (dst_fmt == MTLPixelFormatR8Unorm && (data_format == texture_format::r || data_format == texture_format::r8) && data_type == texture_data_type::ubyte) ||
+            (dst_fmt == MTLPixelFormatRG8Unorm && (data_format == texture_format::rg || data_format == texture_format::rg8) && data_type == texture_data_type::ubyte);
 
         MTLRegion region = MTLRegionMake2D(
             static_cast<NSUInteger>(offset.x),
             static_cast<NSUInteger>(offset.y),
-            static_cast<NSUInteger>(size.x),
-            static_cast<NSUInteger>(size.y));
+            static_cast<NSUInteger>(w),
+            static_cast<NSUInteger>(h));
 
+        if (direct_copy) {
+            [tex replaceRegion:region
+                   mipmapLevel:static_cast<NSUInteger>(mip_lvl)
+                     withBytes:data
+                   bytesPerRow:static_cast<NSUInteger>(src_bytes_per_row)];
+            return;
+        }
+
+        // Convert / unpack source pixels to match destination MTLPixelFormat (RGBA8Unorm / BGRA8Unorm)
+        if (dst_fmt == MTLPixelFormatRGBA8Unorm || dst_fmt == MTLPixelFormatBGRA8Unorm) {
+            const bool dst_is_bgra = (dst_fmt == MTLPixelFormatBGRA8Unorm);
+            const std::uint8_t *src = static_cast<const std::uint8_t *>(data);
+            std::vector<std::uint8_t> converted(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+
+            for (int y = 0; y < h; ++y) {
+                const std::uint8_t *row_src = src + static_cast<std::size_t>(y) * src_bytes_per_row;
+                std::uint8_t *row_dst = converted.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4;
+
+                for (int x = 0; x < w; ++x) {
+                    std::uint8_t r = 0, g = 0, b = 0, a = 255;
+
+                    if (data_type == texture_data_type::ushort_5_6_5) {
+                        const std::uint16_t p = static_cast<std::uint16_t>(row_src[x * 2] | (row_src[x * 2 + 1] << 8));
+                        const std::uint8_t r5 = (p >> 11) & 0x1F;
+                        const std::uint8_t g6 = (p >> 5) & 0x3F;
+                        const std::uint8_t b5 = p & 0x1F;
+                        r = static_cast<std::uint8_t>((r5 << 3) | (r5 >> 2));
+                        g = static_cast<std::uint8_t>((g6 << 2) | (g6 >> 4));
+                        b = static_cast<std::uint8_t>((b5 << 3) | (b5 >> 2));
+                        a = 255;
+                    } else if (data_type == texture_data_type::ushort_4_4_4_4) {
+                        // GL_UNSIGNED_SHORT_4_4_4_4: bits 15..12 = R, 11..8 = G, 7..4 = B, 3..0 = A
+                        const std::uint16_t p = static_cast<std::uint16_t>(row_src[x * 2] | (row_src[x * 2 + 1] << 8));
+                        const std::uint8_t r4 = (p >> 12) & 0xF;
+                        const std::uint8_t g4 = (p >> 8) & 0xF;
+                        const std::uint8_t b4 = (p >> 4) & 0xF;
+                        const std::uint8_t a4 = p & 0xF;
+                        r = static_cast<std::uint8_t>((r4 << 4) | r4);
+                        g = static_cast<std::uint8_t>((g4 << 4) | g4);
+                        b = static_cast<std::uint8_t>((b4 << 4) | b4);
+                        a = static_cast<std::uint8_t>((a4 << 4) | a4);
+                    } else if (data_type == texture_data_type::ushort_5_5_5_1) {
+                        const std::uint16_t p = static_cast<std::uint16_t>(row_src[x * 2] | (row_src[x * 2 + 1] << 8));
+                        const std::uint8_t r5 = (p >> 11) & 0x1F;
+                        const std::uint8_t g5 = (p >> 6) & 0x1F;
+                        const std::uint8_t b5 = (p >> 1) & 0x1F;
+                        r = static_cast<std::uint8_t>((r5 << 3) | (r5 >> 2));
+                        g = static_cast<std::uint8_t>((g5 << 3) | (g5 >> 2));
+                        b = static_cast<std::uint8_t>((b5 << 3) | (b5 >> 2));
+                        a = (p & 1) ? 255 : 0;
+                    } else if (data_format == texture_format::r || data_format == texture_format::r8) {
+                        r = g = b = a = row_src[x];
+                    } else if (data_format == texture_format::rg || data_format == texture_format::rg8) {
+                        r = row_src[x * 2];
+                        g = row_src[x * 2 + 1];
+                        b = 0;
+                        a = 255;
+                    } else if (data_format == texture_format::rgb) {
+                        r = row_src[x * 3];
+                        g = row_src[x * 3 + 1];
+                        b = row_src[x * 3 + 2];
+                        a = 255;
+                    } else if (data_format == texture_format::bgr) {
+                        b = row_src[x * 3];
+                        g = row_src[x * 3 + 1];
+                        r = row_src[x * 3 + 2];
+                        a = 255;
+                    } else if (data_format == texture_format::bgra) {
+                        b = row_src[x * 4];
+                        g = row_src[x * 4 + 1];
+                        r = row_src[x * 4 + 2];
+                        a = row_src[x * 4 + 3];
+                    } else {
+                        r = row_src[x * 4];
+                        g = row_src[x * 4 + 1];
+                        b = row_src[x * 4 + 2];
+                        a = row_src[x * 4 + 3];
+                    }
+
+                    if (dst_is_bgra) {
+                        row_dst[x * 4 + 0] = b;
+                        row_dst[x * 4 + 1] = g;
+                        row_dst[x * 4 + 2] = r;
+                        row_dst[x * 4 + 3] = a;
+                    } else {
+                        row_dst[x * 4 + 0] = r;
+                        row_dst[x * 4 + 1] = g;
+                        row_dst[x * 4 + 2] = b;
+                        row_dst[x * 4 + 3] = a;
+                    }
+                }
+            }
+
+            [tex replaceRegion:region
+                   mipmapLevel:static_cast<NSUInteger>(mip_lvl)
+                     withBytes:converted.data()
+                   bytesPerRow:static_cast<NSUInteger>(static_cast<std::size_t>(w) * 4)];
+            return;
+        }
+
+        // Fallback for other formats
+        const std::size_t fallback_bpr = ((row_pixels * dst_bpp) + align - 1) & ~(align - 1);
         [tex replaceRegion:region
                mipmapLevel:static_cast<NSUInteger>(mip_lvl)
                  withBytes:data
-               bytesPerRow:static_cast<NSUInteger>(bytes_per_row)];
+               bytesPerRow:static_cast<NSUInteger>(fallback_bpr)];
     }
 
-    void metal_texture::bind(graphics_driver * /*driver*/, const int /*binding*/) {
+    void metal_texture::bind(graphics_driver *driver, const int binding) {
+        if (!driver) {
+            return;
+        }
+        auto *mtl_drv = static_cast<metal_graphics_driver *>(driver);
+        mtl_drv->set_bound_texture(binding, this);
     }
 
     void metal_texture::unbind(graphics_driver * /*driver*/) {
@@ -232,6 +405,7 @@ namespace eka2l1::drivers {
         desc.tAddressMode = addressing_option_to_mtl(addr_t_);
         desc.rAddressMode = addressing_option_to_mtl(addr_r_);
         desc.lodMaxClamp = static_cast<float>(std::max<std::uint32_t>(max_mip_level_, 1));
+        desc.maxAnisotropy = static_cast<NSUInteger>(std::clamp<int>(static_cast<int>(max_anisotropy_), 1, 16));
 
         id<MTLSamplerState> sampler = [device newSamplerStateWithDescriptor:desc];
         [desc release];

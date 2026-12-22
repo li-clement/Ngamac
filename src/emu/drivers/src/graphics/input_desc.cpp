@@ -19,6 +19,9 @@
 
 #include <drivers/graphics/input_desc.h>
 #include <drivers/graphics/backend/ogl/input_desc_ogl.h>
+#ifdef EKA2L1_HAS_METAL
+#include <drivers/graphics/backend/metal/input_desc_metal.h>
+#endif
 #include <drivers/graphics/graphics.h>
 
 namespace eka2l1::drivers {
@@ -26,6 +29,11 @@ namespace eka2l1::drivers {
         switch (driver->get_current_api()) {
         case graphic_api::opengl:
             return std::make_unique<input_descriptors_ogl>();
+
+#ifdef EKA2L1_HAS_METAL
+        case graphic_api::metal:
+            return std::make_unique<input_descriptors_metal>();
+#endif
 
         default:
             break;

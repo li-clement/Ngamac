@@ -200,31 +200,45 @@ namespace eka2l1::sdl_frontend {
             SDL_GameControllerAddMappingsFromFile(controller_db.c_str());
         }
 
-        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-        SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
-        SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
-        SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-        SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
-        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-        SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-
-#if EKA2L1_PLATFORM(PS5)
-        opts_.fullscreen = true;
-        opts_.window_width = 1920;
-        opts_.window_height = 1080;
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#ifdef EKA2L1_HAS_METAL
+        const std::string backend_lower = to_lower_ascii(opts_.graphics_backend);
+        use_metal_ = backend_lower.empty() || backend_lower == "metal";
+#else
+        use_metal_ = false;
 #endif
 
-        Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
+        if (!use_metal_) {
+            SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+            SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+            SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+            SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+            SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+            SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+            SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+
+#if EKA2L1_PLATFORM(PS5)
+            opts_.fullscreen = true;
+            opts_.window_width = 1920;
+            opts_.window_height = 1080;
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
+        }
+
+        Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
+#ifdef EKA2L1_HAS_METAL
+        flags |= use_metal_ ? SDL_WINDOW_METAL : SDL_WINDOW_OPENGL;
+#else
+        flags |= SDL_WINDOW_OPENGL;
+#endif
         if (opts_.fullscreen) {
             flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
         } else {
             flags |= SDL_WINDOW_RESIZABLE;
         }
 
-        window_ = SDL_CreateWindow("EKA2L1 / N-Gage (SDL2)",
+        window_ = SDL_CreateWindow(use_metal_ ? "EKA2L1 / N-Gage (SDL2 / Metal)" : "EKA2L1 / N-Gage (SDL2)",
             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
             opts_.window_width, opts_.window_height, flags);
         if (!window_) {
@@ -235,34 +249,46 @@ namespace eka2l1::sdl_frontend {
         SDL_ShowWindow(window_);
         SDL_RaiseWindow(window_);
 
-        // Create the OpenGL / GLES context on the main thread (safest on Windows WGL & PS5),
-        // then release it so the graphics driver thread can adopt and make it current.
-#if EKA2L1_PLATFORM(PS5) || defined(EKA2L1_SDL_USE_GLES)
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-        gl_context_ = SDL_GL_CreateContext(window_);
-#endif
-        if (!gl_context_) {
-            static constexpr int gl_versions[][2] = { { 4, 6 }, { 4, 5 }, { 4, 3 }, { 3, 3 }, { 3, 2 }, { 3, 0 } };
-            for (const auto &v : gl_versions) {
-                SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-                SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, v[0]);
-                SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, v[1]);
-                gl_context_ = SDL_GL_CreateContext(window_);
-                if (gl_context_) {
-                    LOG_INFO(FRONTEND_CMDLINE, "Main thread created SDL OpenGL {}.{} Core context", v[0], v[1]);
-                    break;
-                }
-            }
-        }
-        if (gl_context_) {
-            SDL_GL_MakeCurrent(window_, nullptr);
-        }
-
         int dw = 0;
         int dh = 0;
-        SDL_GL_GetDrawableSize(window_, &dw, &dh);
+#ifdef EKA2L1_HAS_METAL
+        if (use_metal_) {
+            metal_view_ = SDL_Metal_CreateView(window_);
+            if (!metal_view_) {
+                LOG_CRITICAL(FRONTEND_CMDLINE, "SDL_Metal_CreateView failed: {}", SDL_GetError());
+                return false;
+            }
+            SDL_Metal_GetDrawableSize(window_, &dw, &dh);
+        } else
+#endif
+        {
+            // Create the OpenGL / GLES context on the main thread (safest on Windows WGL & PS5),
+            // then release it so the graphics driver thread can adopt and make it current.
+#if EKA2L1_PLATFORM(PS5) || defined(EKA2L1_SDL_USE_GLES)
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+            gl_context_ = SDL_GL_CreateContext(window_);
+#endif
+            if (!gl_context_) {
+                static constexpr int gl_versions[][2] = { { 4, 6 }, { 4, 5 }, { 4, 3 }, { 3, 3 }, { 3, 2 }, { 3, 0 } };
+                for (const auto &v : gl_versions) {
+                    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+                    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, v[0]);
+                    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, v[1]);
+                    gl_context_ = SDL_GL_CreateContext(window_);
+                    if (gl_context_) {
+                        LOG_INFO(FRONTEND_CMDLINE, "Main thread created SDL OpenGL {}.{} Core context", v[0], v[1]);
+                        break;
+                    }
+                }
+            }
+            if (gl_context_) {
+                SDL_GL_MakeCurrent(window_, nullptr);
+            }
+            SDL_GL_GetDrawableSize(window_, &dw, &dh);
+        }
+
         if (dw > 0 && dh > 0) {
             fb_width_.store(dw);
             fb_height_.store(dh);
@@ -277,6 +303,12 @@ namespace eka2l1::sdl_frontend {
             SDL_GameControllerClose(controller_);
             controller_ = nullptr;
         }
+#ifdef EKA2L1_HAS_METAL
+        if (metal_view_) {
+            SDL_Metal_DestroyView(metal_view_);
+            metal_view_ = nullptr;
+        }
+#endif
         if (gl_context_) {
             SDL_GL_DeleteContext(gl_context_);
             gl_context_ = nullptr;
@@ -685,17 +717,31 @@ namespace eka2l1::sdl_frontend {
         common::set_thread_priority(common::thread_priority_high);
 
         drivers::window_system_info wsi;
-        wsi.type = drivers::window_system_type::sdl;
-        wsi.render_window = window_;
-        wsi.display_connection = gl_context_;
         wsi.surface_width = static_cast<std::uint32_t>(fb_width_.load());
         wsi.surface_height = static_cast<std::uint32_t>(fb_height_.load());
 
-        graphics_driver_ = drivers::create_graphics_driver(drivers::graphic_api::opengl, wsi);
-        if (!graphics_driver_) {
-            LOG_CRITICAL(FRONTEND_CMDLINE, "Failed to create OpenGL/GLES graphics driver!");
-            graphics_init_done_.set();
-            return;
+#ifdef EKA2L1_HAS_METAL
+        if (use_metal_) {
+            wsi.type = drivers::window_system_type::sdl;
+            wsi.render_surface = SDL_Metal_GetLayer(metal_view_);
+            graphics_driver_ = drivers::create_graphics_driver(drivers::graphic_api::metal, wsi);
+            if (!graphics_driver_) {
+                LOG_CRITICAL(FRONTEND_CMDLINE, "Failed to create Metal graphics driver!");
+                graphics_init_done_.set();
+                return;
+            }
+        } else
+#endif
+        {
+            wsi.type = drivers::window_system_type::sdl;
+            wsi.render_window = window_;
+            wsi.display_connection = gl_context_;
+            graphics_driver_ = drivers::create_graphics_driver(drivers::graphic_api::opengl, wsi);
+            if (!graphics_driver_) {
+                LOG_CRITICAL(FRONTEND_CMDLINE, "Failed to create OpenGL/GLES graphics driver!");
+                graphics_init_done_.set();
+                return;
+            }
         }
 
         graphics_driver_->update_surface_size(eka2l1::vec2(fb_width_.load(), fb_height_.load()));
@@ -1132,7 +1178,14 @@ namespace eka2l1::sdl_frontend {
                     || ev.window.event == SDL_WINDOWEVENT_RESIZED) {
                     int dw = 0;
                     int dh = 0;
-                    SDL_GL_GetDrawableSize(window_, &dw, &dh);
+#ifdef EKA2L1_HAS_METAL
+                    if (use_metal_) {
+                        SDL_Metal_GetDrawableSize(window_, &dw, &dh);
+                    } else
+#endif
+                    {
+                        SDL_GL_GetDrawableSize(window_, &dw, &dh);
+                    }
                     if (dw > 0 && dh > 0) {
                         fb_width_.store(dw);
                         fb_height_.store(dh);

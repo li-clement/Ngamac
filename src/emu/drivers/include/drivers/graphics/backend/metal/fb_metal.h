@@ -41,6 +41,10 @@ namespace eka2l1::drivers {
             const int depth_face_index, const int stencil_face_index) override;
 
         std::int32_t set_color_buffer(drawable *tex, const int face_index, const std::int32_t position = -1) override;
+        bool remove_color_buffer(const std::int32_t position) override;
+
+        bool read(const texture_format type, const texture_data_type dest_format, const eka2l1::point &pos,
+            const eka2l1::object_size &size, std::uint8_t *buffer_ptr) override;
 
         bool blit(const eka2l1::rect &source_rect, const eka2l1::rect &dest_rect, const std::uint32_t flags,
             const filter_option copy_filter) override;
